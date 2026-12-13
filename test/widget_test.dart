@@ -3,14 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:napnap/app.dart';
 
 void main() {
-  testWidgets('NapNapApp renders home placeholder', (tester) async {
+  testWidgets('NapNapApp renders Peta & Daftar Alarm screen', (tester) async {
     await tester.pumpWidget(
       const ProviderScope(
         child: NapNapApp(),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
 
-    expect(find.text('Ekosistem NapNap Siap!'), findsOneWidget);
+    expect(find.text('Nap Nap'), findsOneWidget);
+    expect(find.text('Daftar Alarm'), findsOneWidget);
+    expect(find.text('2 Aktif'), findsOneWidget);
+    expect(find.text('Jl. Proklamasi Blok M'), findsOneWidget);
   });
 }
