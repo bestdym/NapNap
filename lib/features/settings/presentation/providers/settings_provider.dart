@@ -1,4 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _settingsStorageKey = 'napnap_settings_v1';
 
 class AppSettings {
   const AppSettings({
@@ -34,6 +39,26 @@ class AppSettings {
       gradualVolume: gradualVolume ?? this.gradualVolume,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'batterySaverMode': batterySaverMode,
+        'gpsAccuracy': gpsAccuracy,
+        'defaultRingtone': defaultRingtone,
+        'defaultDuration': defaultDuration,
+        'vibrateOnAlarm': vibrateOnAlarm,
+        'gradualVolume': gradualVolume,
+      };
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    return AppSettings(
+      batterySaverMode: json['batterySaverMode'] as bool? ?? true,
+      gpsAccuracy: json['gpsAccuracy'] as String? ?? 'Seimbang (Hemat Daya)',
+      defaultRingtone: json['defaultRingtone'] as String? ?? 'Morning Sunshine',
+      defaultDuration: json['defaultDuration'] as String? ?? '2 Menit',
+      vibrateOnAlarm: json['vibrateOnAlarm'] as bool? ?? true,
+      gradualVolume: json['gradualVolume'] as bool? ?? true,
+    );
+  }
 }
 
 final settingsProvider =
@@ -42,29 +67,50 @@ final settingsProvider =
 );
 
 class SettingsNotifier extends StateNotifier<AppSettings> {
-  SettingsNotifier() : super(const AppSettings());
-
-  void setBatterySaverMode(bool value) {
-    state = state.copyWith(batterySaverMode: value);
+  SettingsNotifier() : super(const AppSettings()) {
+    _loadFromStorage();
   }
 
-  void setGpsAccuracy(String value) {
-    state = state.copyWith(gpsAccuracy: value);
+  Future<void> _loadFromStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_settingsStorageKey);
+      if (raw == null) return;
+
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      if (mounted) {
+        state = AppSettings.fromJson(decoded);
+      }
+    } catch (_) {}
   }
 
-  void setDefaultRingtone(String value) {
-    state = state.copyWith(defaultRingtone: value);
+  Future<void> _saveToStorage(AppSettings settings) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_settingsStorageKey, jsonEncode(settings.toJson()));
+    } catch (_) {}
   }
 
-  void setDefaultDuration(String value) {
-    state = state.copyWith(defaultDuration: value);
+  void _update(AppSettings next) {
+    state = next;
+    _saveToStorage(next);
   }
 
-  void setVibrateOnAlarm(bool value) {
-    state = state.copyWith(vibrateOnAlarm: value);
-  }
+  void setBatterySaverMode(bool value) =>
+      _update(state.copyWith(batterySaverMode: value));
 
-  void setGradualVolume(bool value) {
-    state = state.copyWith(gradualVolume: value);
-  }
+  void setGpsAccuracy(String value) =>
+      _update(state.copyWith(gpsAccuracy: value));
+
+  void setDefaultRingtone(String value) =>
+      _update(state.copyWith(defaultRingtone: value));
+
+  void setDefaultDuration(String value) =>
+      _update(state.copyWith(defaultDuration: value));
+
+  void setVibrateOnAlarm(bool value) =>
+      _update(state.copyWith(vibrateOnAlarm: value));
+
+  void setGradualVolume(bool value) =>
+      _update(state.copyWith(gradualVolume: value));
 }

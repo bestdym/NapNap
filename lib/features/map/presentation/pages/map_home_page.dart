@@ -5,9 +5,12 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:napnap/core/constants/app_constants.dart';
 import 'package:napnap/core/router/app_router.dart';
+import 'package:napnap/core/services/location_service.dart';
 import 'package:napnap/core/theme/app_theme.dart';
 import 'package:napnap/features/alarm/domain/models/location_alarm.dart';
 import 'package:napnap/features/alarm/presentation/providers/alarm_list_provider.dart';
+import 'package:napnap/features/alarm/presentation/providers/location_monitor_provider.dart';
+import 'package:napnap/features/alarm/presentation/widgets/alarm_ringing_overlay.dart';
 
 class MapHomePage extends ConsumerStatefulWidget {
   const MapHomePage({super.key});
@@ -19,14 +22,44 @@ class MapHomePage extends ConsumerStatefulWidget {
 class _MapHomePageState extends ConsumerState<MapHomePage> {
   final MapController _mapController = MapController();
 
-  void _recenterMap() {
-    _mapController.move(
-      const LatLng(
-        AppConstants.defaultLatitude,
-        AppConstants.defaultLongitude,
-      ),
-      AppConstants.defaultZoom,
-    );
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initLocationTracking(moveCamera: false);
+    });
+  }
+
+  Future<void> _initLocationTracking({required bool moveCamera}) async {
+    final pos = await ref
+        .read(locationMonitorProvider.notifier)
+        .initializeAndTrack();
+
+    if (!mounted) return;
+    if (pos != null && moveCamera) {
+      _mapController.move(pos, 15.5);
+    } else if (pos == null && moveCamera) {
+      final status = ref.read(locationMonitorProvider).accessStatus;
+      final message = switch (status) {
+        LocationAccessStatus.serviceDisabled =>
+          'GPS mati. Aktifkan layanan lokasi di perangkat Anda.',
+        LocationAccessStatus.deniedForever =>
+          'Izin lokasi ditolak permanen. Aktifkan di Pengaturan aplikasi.',
+        _ => 'Izin lokasi diperlukan untuk memantau posisi Anda.',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
+  }
+
+  Future<void> _recenterToUser() async {
+    final userPos = ref.read(locationMonitorProvider).currentPosition;
+    if (userPos != null) {
+      _mapController.move(userPos, 15.5);
+      return;
+    }
+    await _initLocationTracking(moveCamera: true);
   }
 
   void _focusAlarm(LocationAlarm alarm) {
@@ -39,9 +72,13 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
   @override
   Widget build(BuildContext context) {
     final alarms = ref.watch(alarmListProvider);
+    final monitorState = ref.watch(locationMonitorProvider);
+    final monitorNotifier = ref.read(locationMonitorProvider.notifier);
+
     final activeCount = alarms.where((a) => a.isEnabled).length;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final mapHeight = screenHeight * 0.44;
+    final userPos = monitorState.currentPosition;
 
     return Scaffold(
       backgroundColor: AppColors.pageBackground,
@@ -88,33 +125,65 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
                           }).toList(),
                         ),
                         MarkerLayer(
-                          markers: alarms.map((alarm) {
-                            final color = Color(alarm.colorValue);
-                            return Marker(
-                              point: LatLng(alarm.latitude, alarm.longitude),
-                              width: 24,
-                              height: 24,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: alarm.isEnabled
-                                      ? color
-                                      : color.withValues(alpha: 0.45),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 3,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.2),
-                                      blurRadius: 6,
-                                      offset: const Offset(0, 2),
+                          markers: [
+                            // Marker titik alarm
+                            ...alarms.map((alarm) {
+                              final color = Color(alarm.colorValue);
+                              return Marker(
+                                point: LatLng(alarm.latitude, alarm.longitude),
+                                width: 24,
+                                height: 24,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: alarm.isEnabled
+                                        ? color
+                                        : color.withValues(alpha: 0.45),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 3,
                                     ),
-                                  ],
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color:
+                                            Colors.black.withValues(alpha: 0.2),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }),
+
+                            // Marker posisi pengguna live (GPS)
+                            if (userPos != null)
+                              Marker(
+                                point: userPos,
+                                width: 34,
+                                height: 34,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0EA5E9)
+                                        .withValues(alpha: 0.24),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Container(
+                                    width: 16,
+                                    height: 16,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0284C7),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 2.5,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            );
-                          }).toList(),
+                          ],
                         ),
                       ],
                     ),
@@ -147,18 +216,20 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
                                   ),
                                 ],
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: AppColors.primary,
+                                      color: monitorState.isTracking
+                                          ? const Color(0xFF16A34A)
+                                          : AppColors.primary,
                                       shape: BoxShape.circle,
                                     ),
-                                    child: SizedBox(width: 9, height: 9),
+                                    child: const SizedBox(width: 9, height: 9),
                                   ),
-                                  SizedBox(width: 8),
-                                  Text(
+                                  const SizedBox(width: 8),
+                                  const Text(
                                     AppConstants.appName,
                                     style: TextStyle(
                                       color: AppColors.textPrimary,
@@ -170,13 +241,16 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
                               ),
                             ),
 
-                            // Tombol Recenter & Pengaturan
+                            // Tombol Recenter GPS & Pengaturan
                             Row(
                               children: [
                                 _MapCircleButton(
                                   icon: Icons.my_location_rounded,
-                                  tooltip: 'Pusatkan peta',
-                                  onTap: _recenterMap,
+                                  tooltip: 'Lokasi saya',
+                                  iconColor: userPos != null
+                                      ? AppColors.primary
+                                      : AppColors.textPrimary,
+                                  onTap: _recenterToUser,
                                 ),
                                 const SizedBox(width: 10),
                                 _MapCircleButton(
@@ -214,7 +288,6 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
                   child: Column(
                     children: [
                       const SizedBox(height: 10),
-                      // Drag handle indicator
                       Container(
                         width: 40,
                         height: 4,
@@ -287,12 +360,21 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
                                     const SizedBox(height: 12),
                                 itemBuilder: (context, index) {
                                   final alarm = alarms[index];
+                                  final distance =
+                                      monitorNotifier.distanceToAlarm(alarm);
+
                                   return _AlarmCard(
                                     alarm: alarm,
+                                    distanceMeters: distance,
                                     onTap: () => _focusAlarm(alarm),
                                     onToggle: () => ref
                                         .read(alarmListProvider.notifier)
                                         .toggleAlarm(alarm.id),
+                                    onTestAlarm: () =>
+                                        monitorNotifier.triggerTestAlarm(alarm),
+                                    onDelete: () => ref
+                                        .read(alarmListProvider.notifier)
+                                        .removeAlarm(alarm.id),
                                   );
                                 },
                               ),
@@ -328,6 +410,17 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
               ),
             ),
           ),
+
+          // Overlay Alarm Berbunyi
+          if (monitorState.ringingAlarm != null)
+            Positioned.fill(
+              child: AlarmRingingOverlay(
+                alarm: monitorState.ringingAlarm!,
+                distanceMeters: monitorState.ringingDistanceMeters,
+                isTest: monitorState.isTestRing,
+                onDismiss: monitorNotifier.dismissActiveAlarm,
+              ),
+            ),
         ],
       ),
     );
@@ -339,11 +432,13 @@ class _MapCircleButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.iconColor = AppColors.textPrimary,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final Color iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -363,7 +458,7 @@ class _MapCircleButton extends StatelessWidget {
             child: Icon(
               icon,
               size: 20,
-              color: AppColors.textPrimary,
+              color: iconColor,
             ),
           ),
         ),
@@ -375,13 +470,19 @@ class _MapCircleButton extends StatelessWidget {
 class _AlarmCard extends StatelessWidget {
   const _AlarmCard({
     required this.alarm,
+    required this.distanceMeters,
     required this.onTap,
     required this.onToggle,
+    required this.onTestAlarm,
+    required this.onDelete,
   });
 
   final LocationAlarm alarm;
+  final double? distanceMeters;
   final VoidCallback onTap;
   final VoidCallback onToggle;
+  final VoidCallback onTestAlarm;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -394,7 +495,7 @@ class _AlarmCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.fromLTRB(16, 13, 8, 13),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: AppColors.border),
@@ -427,6 +528,17 @@ class _AlarmCard extends StatelessWidget {
                             color: AppColors.textPrimary,
                           ),
                         ),
+                        if (distanceMeters != null) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '• ${LocationService.formatDistance(distanceMeters!)} lagi',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -454,10 +566,53 @@ class _AlarmCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
               Switch(
                 value: alarm.isEnabled,
                 onChanged: (_) => onToggle(),
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(
+                  Icons.more_vert_rounded,
+                  size: 18,
+                  color: AppColors.textSecondary,
+                ),
+                padding: EdgeInsets.zero,
+                onSelected: (value) {
+                  if (value == 'test') {
+                    onTestAlarm();
+                  } else if (value == 'delete') {
+                    onDelete();
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'test',
+                    child: Row(
+                      children: [
+                        Icon(Icons.notifications_active_outlined, size: 18),
+                        SizedBox(width: 8),
+                        Text('Tes Alarm'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: Colors.redAccent,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Hapus',
+                          style: TextStyle(color: Colors.redAccent),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
