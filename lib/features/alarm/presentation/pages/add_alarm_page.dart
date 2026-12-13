@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:napnap/core/constants/app_constants.dart';
 import 'package:napnap/core/services/geocoding_service.dart';
 import 'package:napnap/core/theme/app_theme.dart';
+import 'package:napnap/core/widgets/minimal_widgets.dart';
 import 'package:napnap/features/alarm/presentation/providers/alarm_list_provider.dart';
 import 'package:napnap/features/alarm/presentation/providers/location_monitor_provider.dart';
 import 'package:napnap/features/settings/presentation/providers/settings_provider.dart';
@@ -121,7 +122,13 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
     final userPos = ref.read(locationMonitorProvider).currentPosition;
     if (userPos == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lokasi GPS Anda belum tersedia.')),
+        SnackBar(
+          content: const Text('Lokasi GPS Anda belum tersedia.'),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
       );
       return;
     }
@@ -147,13 +154,13 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
   Widget build(BuildContext context) {
     final userPos = ref.watch(locationMonitorProvider).currentPosition;
     final screenHeight = MediaQuery.sizeOf(context).height;
-    final mapHeight = screenHeight * 0.36;
+    final mapHeight = screenHeight * 0.37;
 
     return Scaffold(
       backgroundColor: AppColors.sheetBackground,
       body: Column(
         children: [
-          // Bagian Atas: Peta Interaktif + Search Bar + Dropdown Hasil
+          // Bagian Atas: Peta Interaktif + Frosted Search Bar
           SizedBox(
             height: mapHeight,
             width: double.infinity,
@@ -178,9 +185,9 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                           point: _selectedPoint,
                           radius: _radiusMeters,
                           useRadiusInMeter: true,
-                          color: AppColors.primary.withValues(alpha: 0.16),
-                          borderColor: AppColors.primary.withValues(alpha: 0.7),
-                          borderStrokeWidth: 1.6,
+                          color: AppColors.primary.withValues(alpha: 0.14),
+                          borderColor: AppColors.primary.withValues(alpha: 0.65),
+                          borderStrokeWidth: 1.5,
                         ),
                       ],
                     ),
@@ -194,7 +201,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                             child: Container(
                               decoration: BoxDecoration(
                                 color: const Color(0xFF0EA5E9)
-                                    .withValues(alpha: 0.24),
+                                    .withValues(alpha: 0.22),
                                 shape: BoxShape.circle,
                               ),
                               alignment: Alignment.center,
@@ -214,8 +221,8 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                           ),
                         Marker(
                           point: _selectedPoint,
-                          width: 24,
-                          height: 24,
+                          width: 22,
+                          height: 22,
                           child: Container(
                             decoration: BoxDecoration(
                               color: AppColors.primary,
@@ -226,8 +233,9 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.2),
-                                  blurRadius: 6,
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.35),
+                                  blurRadius: 8,
                                   offset: const Offset(0, 2),
                                 ),
                               ],
@@ -239,32 +247,50 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                   ],
                 ),
 
-                // Tombol Lokasi Saya di kanan bawah peta
+                // Hint Pill + Lokasi Saya di Bawah Peta
                 Positioned(
+                  left: 16,
                   right: 16,
                   bottom: 14,
-                  child: Material(
-                    color: Colors.white,
-                    shape: const CircleBorder(),
-                    elevation: 3,
-                    shadowColor: Colors.black.withValues(alpha: 0.14),
-                    child: InkWell(
-                      onTap: _centerToUserLocation,
-                      customBorder: const CircleBorder(),
-                      child: const SizedBox(
-                        width: 40,
-                        height: 40,
-                        child: Icon(
-                          Icons.my_location_rounded,
-                          size: 20,
-                          color: AppColors.primary,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const GlassSurface(
+                        borderRadius: 16,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        child: Text(
+                          'Ketuk peta untuk pindah pin',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
+                      GlassSurface(
+                        borderRadius: 20,
+                        child: InkWell(
+                          onTap: _centerToUserLocation,
+                          borderRadius: BorderRadius.circular(20),
+                          child: const SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: Icon(
+                              Icons.my_location_rounded,
+                              size: 19,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
 
-                // Top Floating Bar: Back Button + Search Input + Suggestions
+                // Top Floating Glass Bar: Back Button + Search Input
                 SafeArea(
                   bottom: false,
                   child: Padding(
@@ -277,14 +303,11 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                       children: [
                         Row(
                           children: [
-                            Material(
-                              color: Colors.white,
-                              shape: const CircleBorder(),
-                              elevation: 3,
-                              shadowColor: Colors.black.withValues(alpha: 0.12),
+                            GlassSurface(
+                              borderRadius: 21,
                               child: InkWell(
                                 onTap: () => context.pop(),
-                                customBorder: const CircleBorder(),
+                                borderRadius: BorderRadius.circular(21),
                                 child: const SizedBox(
                                   width: 42,
                                   height: 42,
@@ -298,57 +321,50 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Container(
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(24),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color:
-                                          Colors.black.withValues(alpha: 0.08),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ],
-                                ),
-                                child: TextField(
-                                  controller: _locationController,
-                                  textInputAction: TextInputAction.search,
-                                  onChanged: _onSearchChanged,
-                                  onSubmitted: _performSearch,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Cari stasiun, jalan, lokasi...',
-                                    hintStyle: const TextStyle(
-                                      color: AppColors.textSecondary,
+                              child: GlassSurface(
+                                borderRadius: 22,
+                                child: SizedBox(
+                                  height: 44,
+                                  child: TextField(
+                                    controller: _locationController,
+                                    textInputAction: TextInputAction.search,
+                                    onChanged: _onSearchChanged,
+                                    onSubmitted: _performSearch,
+                                    style: const TextStyle(
                                       fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.textPrimary,
                                     ),
-                                    prefixIcon: const Icon(
-                                      Icons.search_rounded,
-                                      size: 20,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                    suffixIcon: _isSearching
-                                        ? const Padding(
-                                            padding: EdgeInsets.all(12),
-                                            child: SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
+                                    decoration: InputDecoration(
+                                      hintText: 'Cari stasiun, jalan, lokasi...',
+                                      hintStyle: const TextStyle(
+                                        color: AppColors.textTertiary,
+                                        fontSize: 13.5,
+                                      ),
+                                      prefixIcon: const Icon(
+                                        Icons.search_rounded,
+                                        size: 19,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                      suffixIcon: _isSearching
+                                          ? const Padding(
+                                              padding: EdgeInsets.all(13),
+                                              child: SizedBox(
+                                                width: 15,
+                                                height: 15,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                ),
                                               ),
-                                            ),
-                                          )
-                                        : null,
-                                    border: InputBorder.none,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      vertical: 11,
-                                      horizontal: 14,
+                                            )
+                                          : null,
+                                      border: InputBorder.none,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        vertical: 11,
+                                        horizontal: 12,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -361,56 +377,61 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                         if (_searchResults.isNotEmpty)
                           Container(
                             margin: const EdgeInsets.only(top: 8, left: 52),
-                            constraints: const BoxConstraints(maxHeight: 160),
+                            constraints: const BoxConstraints(maxHeight: 165),
                             decoration: BoxDecoration(
                               color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: AppColors.border),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.12),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 4),
+                                  color: AppColors.ink.withValues(alpha: 0.1),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 6),
                                 ),
                               ],
                             ),
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              padding: EdgeInsets.zero,
-                              itemCount: _searchResults.length,
-                              separatorBuilder: (_, _) => const Divider(
-                                height: 1,
-                                color: AppColors.border,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: ListView.separated(
+                                shrinkWrap: true,
+                                padding: EdgeInsets.zero,
+                                itemCount: _searchResults.length,
+                                separatorBuilder: (_, _) => const Divider(
+                                  height: 1,
+                                  color: AppColors.border,
+                                ),
+                                itemBuilder: (context, index) {
+                                  final item = _searchResults[index];
+                                  return ListTile(
+                                    dense: true,
+                                    leading: const Icon(
+                                      Icons.location_on_outlined,
+                                      size: 18,
+                                      color: AppColors.primary,
+                                    ),
+                                    title: Text(
+                                      item.shortName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      item.displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    onTap: () => _selectSearchResult(item),
+                                  );
+                                },
                               ),
-                              itemBuilder: (context, index) {
-                                final item = _searchResults[index];
-                                return ListTile(
-                                  dense: true,
-                                  leading: const Icon(
-                                    Icons.location_on_outlined,
-                                    size: 18,
-                                    color: AppColors.primary,
-                                  ),
-                                  title: Text(
-                                    item.shortName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    item.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                  onTap: () => _selectSearchResult(item),
-                                );
-                              },
                             ),
                           ),
                       ],
@@ -421,78 +442,88 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
             ),
           ),
 
-          // Bagian Bawah: Form Pengaturan Alarm
+          // Bagian Bawah: Form Minimalis Putih Bersih
           Expanded(
             child: Container(
               width: double.infinity,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.sheetBackground,
-                borderRadius: BorderRadius.vertical(
+                borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(28),
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.ink.withValues(alpha: 0.05),
+                    blurRadius: 20,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
               ),
               child: SafeArea(
                 top: false,
                 child: Column(
                   children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 34,
+                      height: 3.5,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE2E8F0),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                     Expanded(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                        padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Pill Radius Display
-                            Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
-                                  vertical: 12,
+                            // Header Radius Alarm + Pill Meter
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Radius Alarm',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: AppColors.border),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 12,
-                                      height: 12,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: AppColors.primary,
-                                          width: 2.2,
-                                        ),
-                                      ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primarySoft,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${_radiusMeters.round()} m',
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.3,
+                                      color: AppColors.primary,
                                     ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      '${_radiusMeters.round()} m',
-                                      style: const TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: 4),
 
-                            // Radius Slider (50 m - 1.000 m)
+                            // Thin Minimal Slider
                             SliderTheme(
                               data: SliderTheme.of(context).copyWith(
                                 activeTrackColor: AppColors.primary,
-                                inactiveTrackColor: const Color(0xFFD5E0F8),
+                                inactiveTrackColor: AppColors.subtleFill,
                                 thumbColor: AppColors.primary,
                                 overlayColor:
-                                    AppColors.primary.withValues(alpha: 0.14),
-                                trackHeight: 4,
+                                    AppColors.primary.withValues(alpha: 0.12),
+                                trackHeight: 3.5,
                                 thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 8,
+                                  enabledThumbRadius: 7.5,
                                 ),
                               ),
                               child: Slider(
@@ -508,7 +539,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                               ),
                             ),
                             const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6),
+                              padding: EdgeInsets.symmetric(horizontal: 4),
                               child: Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
@@ -516,28 +547,28 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                   Text(
                                     '50 m',
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textSecondary,
+                                      fontSize: 11.5,
+                                      color: AppColors.textTertiary,
                                     ),
                                   ),
                                   Text(
                                     '1.000 m',
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textSecondary,
+                                      fontSize: 11.5,
+                                      color: AppColors.textTertiary,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 20),
 
                             // Nada Dering
                             const Text(
                               'Nada Dering',
                               style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.textPrimary,
                               ),
                             ),
@@ -547,7 +578,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                               runSpacing: 8,
                               children: AppConstants.ringtoneOptions
                                   .map(
-                                    (option) => _SelectablePill(
+                                    (option) => _MinimalChip(
                                       label: option,
                                       isSelected: _selectedRingtone == option,
                                       onTap: () {
@@ -559,14 +590,14 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                   )
                                   .toList(),
                             ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 20),
 
                             // Durasi
                             const Text(
                               'Durasi',
                               style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.textPrimary,
                               ),
                             ),
@@ -576,7 +607,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                               runSpacing: 8,
                               children: AppConstants.durationOptions
                                   .map(
-                                    (option) => _SelectablePill(
+                                    (option) => _MinimalChip(
                                       label: option,
                                       isSelected: _selectedDuration == option,
                                       onTap: () {
@@ -588,14 +619,14 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                   )
                                   .toList(),
                             ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 20),
 
                             // Catatan
                             const Text(
                               'Catatan',
                               style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.textPrimary,
                               ),
                             ),
@@ -608,34 +639,26 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                               ),
                               decoration: InputDecoration(
                                 hintText:
-                                    'Belum ada catatan (mis. Turun di pintu selatan)',
+                                    'Opsional (mis. Turun di pintu selatan)',
                                 hintStyle: const TextStyle(
                                   fontSize: 13,
-                                  color: AppColors.textSecondary,
+                                  color: AppColors.textTertiary,
                                 ),
                                 filled: true,
-                                fillColor: Colors.white,
+                                fillColor: AppColors.pageBackground,
                                 contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 14,
                                 ),
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  borderSide: const BorderSide(
-                                    color: AppColors.border,
-                                  ),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  borderSide: const BorderSide(
-                                    color: AppColors.border,
-                                  ),
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide.none,
                                 ),
                                 focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(14),
                                   borderSide: const BorderSide(
                                     color: AppColors.primary,
-                                    width: 1.5,
+                                    width: 1.4,
                                   ),
                                 ),
                               ),
@@ -647,7 +670,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
 
                     // Tombol Simpan Alarm
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
                       child: SizedBox(
                         width: double.infinity,
                         height: 52,
@@ -656,10 +679,14 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,
-                            shape: const StadiumBorder(),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
                             textStyle: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.2,
                             ),
                           ),
                           child: const Text('Simpan Alarm'),
@@ -677,8 +704,8 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
   }
 }
 
-class _SelectablePill extends StatelessWidget {
-  const _SelectablePill({
+class _MinimalChip extends StatelessWidget {
+  const _MinimalChip({
     required this.label,
     required this.isSelected,
     required this.onTap,
@@ -690,27 +717,22 @@ class _SelectablePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: isSelected ? AppColors.primary : Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? AppColors.primary : AppColors.border,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: isSelected ? Colors.white : AppColors.textPrimary,
-            ),
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.ink : AppColors.subtleFill,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: isSelected ? Colors.white : AppColors.textPrimary,
           ),
         ),
       ),
