@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:napnap/core/constants/app_constants.dart';
 import 'package:napnap/core/router/app_router.dart';
 import 'package:napnap/core/services/geocoding_service.dart';
 import 'package:napnap/core/services/location_service.dart';
@@ -12,12 +14,14 @@ import 'package:napnap/core/theme/app_theme.dart';
 import 'package:napnap/features/alarm/domain/models/location_alarm.dart';
 import 'package:napnap/features/alarm/presentation/providers/alarm_list_provider.dart';
 import 'package:napnap/features/alarm/presentation/providers/location_monitor_provider.dart';
+import 'package:napnap/features/alarm/presentation/widgets/add_alarm_sheet_content.dart';
 import 'package:napnap/features/alarm/presentation/widgets/alarm_ringing_overlay.dart';
 import 'package:napnap/features/map/presentation/widgets/add_alarm_morph_button.dart';
 import 'package:napnap/features/map/presentation/widgets/alarm_sheet_panel.dart';
 import 'package:napnap/features/map/presentation/widgets/home_top_overlay.dart';
 import 'package:napnap/features/map/presentation/widgets/map_active_controls.dart';
 import 'package:napnap/features/map/presentation/widgets/map_canvas_layer.dart';
+import 'package:napnap/features/settings/presentation/providers/settings_provider.dart';
 
 class MapHomePage extends ConsumerStatefulWidget {
   const MapHomePage({super.key});
@@ -28,6 +32,7 @@ class MapHomePage extends ConsumerStatefulWidget {
 
 class _MapHomePageState extends ConsumerState<MapHomePage> {
   static const double _midSheetSize = 0.46;
+  static const double _addAlarmSheetSize = 0.54;
   static const double _maxSheetSize = 1.0;
 
   final MapController _mapController = MapController();
@@ -35,6 +40,7 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
       DraggableScrollableController();
   final ValueNotifier<double> _sheetExtent = ValueNotifier<double>(_maxSheetSize);
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
+  final TextEditingController _noteController = TextEditingController();
 
   String? _selectedAlarmId;
   LatLng? _pickedPoint;
@@ -43,6 +49,20 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
   bool _isSearchOpen = false;
   bool _followUser = false;
   bool _hasCenteredOnFirstFix = false;
+
+  bool _isAddingAlarm = false;
+  bool _isDraggingMap = false;
+  double _returnSheetExtent = _maxSheetSize;
+  LatLng _draftPoint = const LatLng(
+    AppConstants.defaultLatitude,
+    AppConstants.defaultLongitude,
+  );
+  String _draftPlaceName = 'Menentukan lokasi...';
+  double _draftRadiusMeters = AppConstants.defaultAlarmRadiusMeters;
+  String _draftRingtone = AppConstants.ringtoneOptions.first;
+  String _draftDuration = AppConstants.durationOptions[1];
+
+  Timer? _reverseGeocodeDebounce;
   int _reverseGeocodeToken = 0;
 
   @override
@@ -55,6 +75,8 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
 
   @override
   void dispose() {
+    _reverseGeocodeDebounce?.cancel();
+    _noteController.dispose();
     _sheetController.dispose();
     _sheetExtent.dispose();
     _scrollOffset.dispose();
@@ -78,6 +100,13 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     );
   }
 
+  double _visibleMapCenterY(double screenHeight, double topInset, double extent) {
+    final sheetFraction = extent < 0.78 ? extent.clamp(0.0, 0.72) : 0.0;
+    final visibleTop = topInset + 44.0;
+    final visibleBottom = screenHeight * (1.0 - sheetFraction);
+    return (visibleTop + visibleBottom) / 2.0;
+  }
+
   /// Memusatkan target di area peta yang terlihat di atas bottom sheet.
   void _moveCameraVisible(
     LatLng target, {
@@ -86,19 +115,19 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
   }) {
     final targetZoom = zoom ?? _mapController.camera.zoom;
     final screenHeight = MediaQuery.sizeOf(context).height;
+    final topInset = MediaQuery.paddingOf(context).top;
     final extent = targetExtent ?? _sheetExtent.value;
-    final sheetFraction = extent < 0.75 ? extent.clamp(0.0, 0.55) : 0.0;
-
-    if (screenHeight <= 0 || sheetFraction <= 0.0) {
+    if (screenHeight <= 0 || extent >= 0.78) {
       _mapController.move(target, targetZoom);
       return;
     }
 
+    final deltaY =
+        (screenHeight * 0.5) - _visibleMapCenterY(screenHeight, topInset, extent);
     final metersPerPixel = 156543.03392 *
         math.cos(target.latitude * math.pi / 180) /
         math.pow(2, targetZoom);
-    final latOffset =
-        ((screenHeight * sheetFraction * 0.5) * metersPerPixel) / 111320.0;
+    final latOffset = (deltaY * metersPerPixel) / 111320.0;
     _mapController.move(
       LatLng(target.latitude - latOffset, target.longitude),
       targetZoom,
@@ -112,7 +141,7 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     if (!mounted) return;
 
     if (pos != null) {
-      if (moveCamera || !_hasCenteredOnFirstFix) {
+      if (moveCamera || (!_hasCenteredOnFirstFix && !_isAddingAlarm)) {
         _hasCenteredOnFirstFix = true;
         _moveCameraVisible(pos, zoom: 15.2);
       }
@@ -136,6 +165,17 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
 
   Future<void> _recenterToUser() async {
     final userPos = ref.read(locationMonitorProvider).currentPosition;
+    if (_isAddingAlarm) {
+      if (userPos != null) {
+        setState(() => _draftPoint = userPos);
+        _moveCameraVisible(userPos, zoom: 15.5);
+        _scheduleReverseGeocode(userPos, immediate: true);
+        return;
+      }
+      await _initLocationTracking(moveCamera: true);
+      return;
+    }
+
     setState(() => _followUser = true);
     if (userPos != null) {
       _moveCameraVisible(userPos, zoom: 15.5);
@@ -171,48 +211,187 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     if (nextExtent != null) _animateSheetTo(nextExtent);
   }
 
+  void _enterAddAlarmMode({LatLng? initialPoint, String? initialPlaceName}) {
+    final settings = ref.read(settingsProvider);
+    final userPos = ref.read(locationMonitorProvider).currentPosition;
+    final targetPoint = initialPoint ??
+        _pickedPoint ??
+        userPos ??
+        const LatLng(
+          AppConstants.defaultLatitude,
+          AppConstants.defaultLongitude,
+        );
+
+    _reverseGeocodeDebounce?.cancel();
+    _reverseGeocodeToken++;
+    _noteController.clear();
+    _returnSheetExtent = _sheetExtent.value;
+
+    setState(() {
+      _isAddingAlarm = true;
+      _isDraggingMap = false;
+      _isSearchOpen = false;
+      _followUser = false;
+      _selectedAlarmId = null;
+      _pickedPoint = null;
+      _pickedPlaceName = null;
+      _draftPoint = targetPoint;
+      _draftRadiusMeters = AppConstants.defaultAlarmRadiusMeters;
+      _draftRingtone = settings.defaultRingtone;
+      _draftDuration = settings.defaultDuration;
+      _draftPlaceName = initialPlaceName ?? 'Menentukan lokasi...';
+      _isResolvingPlace = initialPlaceName == null;
+    });
+
+    _moveCameraVisible(
+      targetPoint,
+      zoom: math.max(_mapController.camera.zoom, 15.5),
+      targetExtent: _addAlarmSheetSize,
+    );
+    _animateSheetTo(_addAlarmSheetSize);
+
+    if (initialPlaceName == null) {
+      _scheduleReverseGeocode(targetPoint, immediate: true);
+    }
+  }
+
+  void _exitAddAlarmMode({double? targetExtent}) {
+    FocusScope.of(context).unfocus();
+    _reverseGeocodeDebounce?.cancel();
+    _reverseGeocodeToken++;
+
+    setState(() {
+      _isAddingAlarm = false;
+      _isDraggingMap = false;
+      _isSearchOpen = false;
+      _isResolvingPlace = false;
+    });
+    _animateSheetTo(targetExtent ?? _returnSheetExtent);
+  }
+
+  void _saveDraftAlarm() {
+    final title = _draftPlaceName.startsWith('Menentukan')
+        ? 'Lokasi Ditandai'
+        : _draftPlaceName;
+
+    ref.read(alarmListProvider.notifier).addAlarm(
+          title: title,
+          latitude: _draftPoint.latitude,
+          longitude: _draftPoint.longitude,
+          radiusMeters: _draftRadiusMeters,
+          ringtone: _draftRingtone,
+          duration: _draftDuration,
+          note: _noteController.text,
+        );
+
+    _exitAddAlarmMode(
+      targetExtent: _returnSheetExtent > 0.75 ? _maxSheetSize : _midSheetSize,
+    );
+  }
+
+  void _scheduleReverseGeocode(LatLng point, {bool immediate = false}) {
+    _reverseGeocodeDebounce?.cancel();
+    final token = ++_reverseGeocodeToken;
+    _reverseGeocodeDebounce = Timer(
+      Duration(milliseconds: immediate ? 80 : 550),
+      () async {
+        if (!mounted || token != _reverseGeocodeToken) return;
+        setState(() {
+          _isDraggingMap = false;
+          _isResolvingPlace = true;
+        });
+
+        final name = await ref
+            .read(geocodingServiceProvider)
+            .reverseGeocode(point.latitude, point.longitude);
+        if (!mounted || token != _reverseGeocodeToken) return;
+
+        setState(() {
+          _isResolvingPlace = false;
+          if (_isAddingAlarm) {
+            _draftPlaceName = name ??
+                'Titik (${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)})';
+          } else {
+            _pickedPlaceName = name;
+          }
+        });
+      },
+    );
+  }
+
   Future<void> _onMapTap(LatLng point) async {
     FocusScope.of(context).unfocus();
     if (_isSearchOpen) {
       setState(() => _isSearchOpen = false);
       return;
     }
+
+    if (_isAddingAlarm) {
+      setState(() {
+        _draftPoint = point;
+        _isDraggingMap = false;
+      });
+      _moveCameraVisible(point);
+      _scheduleReverseGeocode(point, immediate: true);
+      return;
+    }
+
     if (_selectedAlarmId != null) {
       setState(() => _selectedAlarmId = null);
       return;
     }
 
-    final token = ++_reverseGeocodeToken;
     setState(() {
       _pickedPoint = point;
       _pickedPlaceName = null;
       _isResolvingPlace = true;
       _followUser = false;
     });
+    _scheduleReverseGeocode(point, immediate: true);
+  }
 
-    final name = await ref
-        .read(geocodingServiceProvider)
-        .reverseGeocode(point.latitude, point.longitude);
-    if (!mounted || token != _reverseGeocodeToken) return;
+  void _onMapPositionChanged(MapCamera camera, bool hasGesture) {
+    if (!hasGesture) return;
 
-    setState(() {
-      _isResolvingPlace = false;
-      _pickedPlaceName = name;
-    });
+    if (_followUser) {
+      setState(() => _followUser = false);
+    }
+
+    if (_isAddingAlarm) {
+      final topInset = MediaQuery.paddingOf(context).top;
+      final size = camera.nonRotatedSize;
+      final centerY =
+          _visibleMapCenterY(size.height, topInset, _addAlarmSheetSize);
+      final target = camera.screenOffsetToLatLng(Offset(size.width / 2, centerY));
+
+      setState(() {
+        _draftPoint = target;
+        _isDraggingMap = true;
+        _isSearchOpen = false;
+      });
+      _scheduleReverseGeocode(target);
+    }
   }
 
   void _selectSearchResult(PlaceSearchResult result) {
     final point = LatLng(result.latitude, result.longitude);
     FocusScope.of(context).unfocus();
+    _reverseGeocodeDebounce?.cancel();
     _reverseGeocodeToken++;
 
     setState(() {
       _isSearchOpen = false;
-      _selectedAlarmId = null;
-      _pickedPoint = point;
-      _pickedPlaceName = result.shortName;
       _isResolvingPlace = false;
       _followUser = false;
+      if (_isAddingAlarm) {
+        _draftPoint = point;
+        _draftPlaceName = result.shortName;
+        _isDraggingMap = false;
+      } else {
+        _selectedAlarmId = null;
+        _pickedPoint = point;
+        _pickedPlaceName = result.shortName;
+      }
     });
     _moveCameraVisible(point, zoom: 15.5);
   }
@@ -267,6 +446,7 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     ref.listen<LocationMonitorState>(locationMonitorProvider, (previous, next) {
       final pos = next.currentPosition;
       if (_followUser &&
+          !_isAddingAlarm &&
           pos != null &&
           pos != previous?.currentPosition &&
           _sheetExtent.value < 0.85) {
@@ -279,105 +459,133 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
         : alarms.where((a) => a.id == _selectedAlarmId).firstOrNull;
     final minSheetSize = _computeMinSheetSize(context);
 
-    return Scaffold(
-      backgroundColor: AppColors.pageBackground,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: MapCanvasLayer(
-              mapController: _mapController,
-              alarms: alarms,
-              userPos: monitorState.currentPosition,
-              isTracking: monitorState.isTracking,
-              selectedAlarmId: selectedAlarm?.id,
-              pickedPoint: _pickedPoint,
-              onMapTap: _onMapTap,
-              onLongPress: (point) =>
-                  context.push(AppRoutes.addAlarm, extra: point),
-              onAlarmTap: (alarm) {
-                FocusScope.of(context).unfocus();
-                _selectAlarm(alarm);
-              },
-              onPositionChanged: (_, hasGesture) {
-                if (hasGesture && _followUser) {
-                  setState(() => _followUser = false);
-                }
-              },
-            ),
-          ),
-          MapActiveControls(
-            sheetExtent: _sheetExtent,
-            isTracking: monitorState.isTracking,
-            hasUserPosition: monitorState.currentPosition != null,
-            isSearchOpen: _isSearchOpen,
-            selectedAlarm: selectedAlarm,
-            selectedAlarmDistance: selectedAlarm != null
-                ? monitorNotifier.distanceToAlarm(selectedAlarm)
-                : null,
-            pickedPoint: _pickedPoint,
-            pickedPlaceName: _pickedPlaceName,
-            isResolvingPlace: _isResolvingPlace,
-            onToggleSearch: () => setState(() => _isSearchOpen = !_isSearchOpen),
-            onSelectSearchResult: _selectSearchResult,
-            onZoomIn: () => _zoomBy(1.0),
-            onZoomOut: () => _zoomBy(-1.0),
-            onFitAllAlarms: () =>
-                _fitAllAlarms(alarms, monitorState.currentPosition),
-            onToggleSelectedAlarm: (id) =>
-                ref.read(alarmListProvider.notifier).toggleAlarm(id),
-            onTestSelectedAlarm: monitorNotifier.triggerTestAlarm,
-            onClearSelection: _clearMapSelection,
-            onCreateAlarmAtPickedPoint: (point) {
-              _clearMapSelection();
-              context.push(AppRoutes.addAlarm, extra: point);
-            },
-          ),
-          AlarmSheetPanel(
-            sheetController: _sheetController,
-            sheetExtent: _sheetExtent,
-            scrollOffset: _scrollOffset,
-            alarms: alarms,
-            activeCount: alarms.where((a) => a.isEnabled).length,
-            minSheetSize: minSheetSize,
-            midSheetSize: _midSheetSize,
-            maxSheetSize: _maxSheetSize,
-            distanceForAlarm: monitorNotifier.distanceToAlarm,
-            onExpandSheet: () => _animateSheetTo(_maxSheetSize),
-            onFocusAlarm: (alarm) => _selectAlarm(alarm, expandMidSheet: true),
-            onToggleAlarm: (id) =>
-                ref.read(alarmListProvider.notifier).toggleAlarm(id),
-            onTestAlarm: monitorNotifier.triggerTestAlarm,
-            onDeleteAlarm: (id) {
-              if (_selectedAlarmId == id) {
-                setState(() => _selectedAlarmId = null);
-              }
-              ref.read(alarmListProvider.notifier).removeAlarm(id);
-            },
-          ),
-          HomeTopOverlay(
-            sheetExtent: _sheetExtent,
-            scrollOffset: _scrollOffset,
-            isTracking: monitorState.isTracking,
-            hasUserPosition: monitorState.currentPosition != null,
-            isFollowingUser: _followUser,
-            onOpenMap: () => _openMapSheet(minSheetSize),
-            onRecenterUser: _recenterToUser,
-            onOpenSettings: () => context.push(AppRoutes.settings),
-          ),
-          AddAlarmMorphButton(
-            sheetExtent: _sheetExtent,
-            onPressed: () => context.push(AppRoutes.addAlarm),
-          ),
-          if (monitorState.ringingAlarm != null)
+    return PopScope(
+      canPop: !_isAddingAlarm,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isAddingAlarm) {
+          _exitAddAlarmMode();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.pageBackground,
+        body: Stack(
+          children: [
             Positioned.fill(
-              child: AlarmRingingOverlay(
-                alarm: monitorState.ringingAlarm!,
-                distanceMeters: monitorState.ringingDistanceMeters,
-                isTest: monitorState.isTestRing,
-                onDismiss: monitorNotifier.dismissActiveAlarm,
+              child: MapCanvasLayer(
+                mapController: _mapController,
+                alarms: alarms,
+                userPos: monitorState.currentPosition,
+                isTracking: monitorState.isTracking,
+                selectedAlarmId: selectedAlarm?.id,
+                pickedPoint: _isAddingAlarm ? _draftPoint : _pickedPoint,
+                previewRadiusMeters: _isAddingAlarm
+                    ? _draftRadiusMeters
+                    : AppConstants.defaultAlarmRadiusMeters,
+                isAddingAlarm: _isAddingAlarm,
+                isDraggingMap: _isDraggingMap,
+                onMapTap: _onMapTap,
+                onLongPress: (point) => _enterAddAlarmMode(initialPoint: point),
+                onAlarmTap: (alarm) {
+                  FocusScope.of(context).unfocus();
+                  if (!_isAddingAlarm) _selectAlarm(alarm);
+                },
+                onPositionChanged: _onMapPositionChanged,
               ),
             ),
-        ],
+            MapActiveControls(
+              sheetExtent: _sheetExtent,
+              isTracking: monitorState.isTracking,
+              hasUserPosition: monitorState.currentPosition != null,
+              isSearchOpen: _isSearchOpen,
+              isAddingAlarm: _isAddingAlarm,
+              selectedAlarm: selectedAlarm,
+              selectedAlarmDistance: selectedAlarm != null
+                  ? monitorNotifier.distanceToAlarm(selectedAlarm)
+                  : null,
+              pickedPoint: _pickedPoint,
+              pickedPlaceName: _pickedPlaceName,
+              isResolvingPlace: _isResolvingPlace,
+              onToggleSearch: () =>
+                  setState(() => _isSearchOpen = !_isSearchOpen),
+              onSelectSearchResult: _selectSearchResult,
+              onZoomIn: () => _zoomBy(1.0),
+              onZoomOut: () => _zoomBy(-1.0),
+              onFitAllAlarms: () =>
+                  _fitAllAlarms(alarms, monitorState.currentPosition),
+              onToggleSelectedAlarm: (id) =>
+                  ref.read(alarmListProvider.notifier).toggleAlarm(id),
+              onTestSelectedAlarm: monitorNotifier.triggerTestAlarm,
+              onClearSelection: _clearMapSelection,
+              onCreateAlarmAtPickedPoint: (point) => _enterAddAlarmMode(
+                initialPoint: point,
+                initialPlaceName: _pickedPlaceName,
+              ),
+            ),
+            AlarmSheetPanel(
+              sheetController: _sheetController,
+              sheetExtent: _sheetExtent,
+              scrollOffset: _scrollOffset,
+              alarms: alarms,
+              activeCount: alarms.where((a) => a.isEnabled).length,
+              minSheetSize: minSheetSize,
+              midSheetSize: _midSheetSize,
+              maxSheetSize: _maxSheetSize,
+              isAddingAlarm: _isAddingAlarm,
+              addAlarmForm: AddAlarmSheetContent(
+                selectedPoint: _draftPoint,
+                placeName: _draftPlaceName,
+                isResolvingAddress: _isResolvingPlace,
+                radiusMeters: _draftRadiusMeters,
+                selectedRingtone: _draftRingtone,
+                selectedDuration: _draftDuration,
+                noteController: _noteController,
+                onRadiusChanged: (v) => setState(() => _draftRadiusMeters = v),
+                onRingtoneChanged: (v) => setState(() => _draftRingtone = v),
+                onDurationChanged: (v) => setState(() => _draftDuration = v),
+              ),
+              addAlarmFooter: AddAlarmSaveFooter(onSave: _saveDraftAlarm),
+              distanceForAlarm: monitorNotifier.distanceToAlarm,
+              onExpandSheet: () => _animateSheetTo(_maxSheetSize),
+              onFocusAlarm: (alarm) =>
+                  _selectAlarm(alarm, expandMidSheet: true),
+              onToggleAlarm: (id) =>
+                  ref.read(alarmListProvider.notifier).toggleAlarm(id),
+              onTestAlarm: monitorNotifier.triggerTestAlarm,
+              onDeleteAlarm: (id) {
+                if (_selectedAlarmId == id) {
+                  setState(() => _selectedAlarmId = null);
+                }
+                ref.read(alarmListProvider.notifier).removeAlarm(id);
+              },
+            ),
+            HomeTopOverlay(
+              sheetExtent: _sheetExtent,
+              scrollOffset: _scrollOffset,
+              isTracking: monitorState.isTracking,
+              hasUserPosition: monitorState.currentPosition != null,
+              isFollowingUser: _followUser,
+              isAddingAlarm: _isAddingAlarm,
+              onOpenMap: () => _openMapSheet(minSheetSize),
+              onRecenterUser: _recenterToUser,
+              onOpenSettings: () => context.push(AppRoutes.settings),
+              onExitAddAlarm: _exitAddAlarmMode,
+            ),
+            AddAlarmMorphButton(
+              sheetExtent: _sheetExtent,
+              isVisible: !_isAddingAlarm,
+              onPressed: () => _enterAddAlarmMode(),
+            ),
+            if (monitorState.ringingAlarm != null)
+              Positioned.fill(
+                child: AlarmRingingOverlay(
+                  alarm: monitorState.ringingAlarm!,
+                  distanceMeters: monitorState.ringingDistanceMeters,
+                  isTest: monitorState.isTestRing,
+                  onDismiss: monitorNotifier.dismissActiveAlarm,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

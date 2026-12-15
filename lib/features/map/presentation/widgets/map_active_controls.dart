@@ -16,6 +16,7 @@ class MapActiveControls extends StatelessWidget {
     required this.isTracking,
     required this.hasUserPosition,
     required this.isSearchOpen,
+    required this.isAddingAlarm,
     required this.selectedAlarm,
     required this.selectedAlarmDistance,
     required this.pickedPoint,
@@ -36,6 +37,7 @@ class MapActiveControls extends StatelessWidget {
   final bool isTracking;
   final bool hasUserPosition;
   final bool isSearchOpen;
+  final bool isAddingAlarm;
   final LocationAlarm? selectedAlarm;
   final double? selectedAlarmDistance;
   final LatLng? pickedPoint;
@@ -59,15 +61,17 @@ class MapActiveControls extends StatelessWidget {
     return ValueListenableBuilder<double>(
       valueListenable: sheetExtent,
       builder: (context, extent, _) {
-        final mapProgress =
-            (1.0 - AlarmSheetPanel.computeFullProgress(extent)).clamp(0.0, 1.0);
+        final mapProgress = isAddingAlarm
+            ? 1.0
+            : (1.0 - AlarmSheetPanel.computeFullProgress(extent)).clamp(0.0, 1.0);
         if (mapProgress < 0.05) {
           return const SizedBox.shrink();
         }
 
         final controlsOpacity = ((mapProgress - 0.15) / 0.85).clamp(0.0, 1.0);
         final sheetTopOffset = (screenHeight * extent) + 12.0;
-        final canFitCard = (screenHeight - sheetTopOffset) > (topInset + 235.0);
+        final canFitCard = !isAddingAlarm &&
+            (screenHeight - sheetTopOffset) > (topInset + 235.0);
 
         return IgnorePointer(
           ignoring: controlsOpacity < 0.25,
@@ -132,16 +136,18 @@ class MapActiveControls extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      GlassSurface(
-                        borderRadius: 20,
-                        child: _MapIconButton(
-                          buttonKey: const ValueKey('btn_map_fit_all'),
-                          icon: Icons.fit_screen_rounded,
-                          tooltip: 'Lihat semua alarm',
-                          onTap: onFitAllAlarms,
+                      if (!isAddingAlarm) ...[
+                        const SizedBox(height: 8),
+                        GlassSurface(
+                          borderRadius: 20,
+                          child: _MapIconButton(
+                            buttonKey: const ValueKey('btn_map_fit_all'),
+                            icon: Icons.fit_screen_rounded,
+                            tooltip: 'Lihat semua alarm',
+                            onTap: onFitAllAlarms,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

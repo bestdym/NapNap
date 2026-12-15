@@ -15,6 +15,9 @@ class MapCanvasLayer extends StatelessWidget {
     required this.isTracking,
     this.selectedAlarmId,
     this.pickedPoint,
+    this.previewRadiusMeters = AppConstants.defaultAlarmRadiusMeters,
+    this.isAddingAlarm = false,
+    this.isDraggingMap = false,
     this.onMapTap,
     this.onLongPress,
     this.onAlarmTap,
@@ -27,6 +30,9 @@ class MapCanvasLayer extends StatelessWidget {
   final bool isTracking;
   final String? selectedAlarmId;
   final LatLng? pickedPoint;
+  final double previewRadiusMeters;
+  final bool isAddingAlarm;
+  final bool isDraggingMap;
   final ValueChanged<LatLng>? onMapTap;
   final ValueChanged<LatLng>? onLongPress;
   final ValueChanged<LocationAlarm>? onAlarmTap;
@@ -60,11 +66,11 @@ class MapCanvasLayer extends StatelessWidget {
             if (pickedPoint != null)
               CircleMarker(
                 point: pickedPoint!,
-                radius: AppConstants.defaultAlarmRadiusMeters,
+                radius: previewRadiusMeters,
                 useRadiusInMeter: true,
-                color: AppColors.primary.withValues(alpha: 0.12),
-                borderColor: AppColors.primary.withValues(alpha: 0.65),
-                borderStrokeWidth: 1.5,
+                color: AppColors.primary.withValues(alpha: 0.14),
+                borderColor: AppColors.primary.withValues(alpha: 0.72),
+                borderStrokeWidth: 1.6,
               ),
           ],
         ),
@@ -73,21 +79,47 @@ class MapCanvasLayer extends StatelessWidget {
             for (final alarm in alarms) _buildAlarmMarker(alarm),
             if (pickedPoint != null)
               Marker(
-                key: const ValueKey('map_picked_pin_marker'),
+                key: ValueKey(
+                  isAddingAlarm ? 'map_add_target_pin' : 'map_picked_pin_marker',
+                ),
                 point: pickedPoint!,
-                width: 44,
-                height: 44,
+                width: 48,
+                height: isAddingAlarm ? 48 : 42,
                 alignment: Alignment.topCenter,
-                child: const Icon(
-                  Icons.location_on_rounded,
-                  size: 40,
-                  color: AppColors.primary,
-                  shadows: [
-                    Shadow(
-                      color: Colors.black26,
-                      blurRadius: 8,
-                      offset: Offset(0, 3),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      transform: Matrix4.translationValues(
+                        0,
+                        isAddingAlarm && isDraggingMap ? -8 : 0,
+                        0,
+                      ),
+                      child: const Icon(
+                        Icons.location_on_rounded,
+                        size: 42,
+                        color: AppColors.primary,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black26,
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (isAddingAlarm)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        width: isDraggingMap ? 8 : 12,
+                        height: isDraggingMap ? 4 : 5,
+                        decoration: BoxDecoration(
+                          color: AppColors.ink.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
                   ],
                 ),
               ),

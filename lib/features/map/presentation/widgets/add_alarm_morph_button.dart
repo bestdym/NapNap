@@ -7,10 +7,12 @@ class AddAlarmMorphButton extends StatelessWidget {
   const AddAlarmMorphButton({
     super.key,
     required this.sheetExtent,
+    required this.isVisible,
     required this.onPressed,
   });
 
   final ValueNotifier<double> sheetExtent;
+  final bool isVisible;
   final VoidCallback onPressed;
 
   @override
@@ -21,8 +23,16 @@ class AddAlarmMorphButton extends StatelessWidget {
       bottom: 24,
       child: SafeArea(
         top: false,
-        child: Center(
-          child: ValueListenableBuilder<double>(
+        child: IgnorePointer(
+          ignoring: !isVisible,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: isVisible ? 1.0 : 0.0,
+            child: AnimatedScale(
+              duration: const Duration(milliseconds: 180),
+              scale: isVisible ? 1.0 : 0.85,
+              child: Center(
+                child: ValueListenableBuilder<double>(
             valueListenable: sheetExtent,
             builder: (context, extent, _) {
               final fullProgress = AlarmSheetPanel.computeFullProgress(extent);
@@ -89,6 +99,9 @@ class AddAlarmMorphButton extends StatelessWidget {
                 ),
               );
             },
+          ),
+              ),
+            ),
           ),
         ),
       ),
