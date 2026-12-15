@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:napnap/core/constants/app_constants.dart';
 import 'package:napnap/core/theme/app_theme.dart';
+import 'package:napnap/core/widgets/minimal_widgets.dart';
 import 'package:napnap/features/settings/presentation/providers/settings_provider.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -19,60 +20,81 @@ class SettingsPage extends ConsumerWidget {
       context: context,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (context) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Center(
                   child: Container(
-                    width: 40,
-                    height: 4,
+                    width: 34,
+                    height: 3.5,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
+                      color: const Color(0xFFE2E8F0),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 Text(
                   title,
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 ...options.map((option) {
                   final selected = option == currentValue;
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      option,
-                      style: TextStyle(
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
-                        color: selected
-                            ? AppColors.primary
-                            : AppColors.textPrimary,
-                      ),
-                    ),
-                    trailing: selected
-                        ? const Icon(
-                            Icons.check_circle_rounded,
-                            color: AppColors.primary,
-                          )
-                        : null,
+                  return InkWell(
                     onTap: () {
                       onSelected(option);
                       Navigator.of(context).pop();
                     },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 13,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppColors.primarySoft
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            option,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight:
+                                  selected ? FontWeight.w600 : FontWeight.w500,
+                              color: selected
+                                  ? AppColors.primary
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                          if (selected)
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 20,
+                              color: AppColors.primary,
+                            ),
+                        ],
+                      ),
+                    ),
                   );
                 }),
               ],
@@ -92,22 +114,33 @@ class SettingsPage extends ConsumerWidget {
       backgroundColor: AppColors.pageBackground,
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
           children: [
             // Header
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                IconButton(
-                  onPressed: () => context.pop(),
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: AppColors.textPrimary,
+                Material(
+                  color: Colors.white,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: () => context.pop(),
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back_rounded,
+                        size: 19,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
                   ),
-                  padding: const EdgeInsets.only(top: 2, right: 8),
-                  constraints: const BoxConstraints(),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 14),
                 const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -117,12 +150,13 @@ class SettingsPage extends ConsumerWidget {
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w700,
+                          letterSpacing: -0.5,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      SizedBox(height: 3),
+                      SizedBox(height: 2),
                       Text(
-                        'Atur hemat baterai, suara, dan akurasi peta.',
+                        'Baterai, suara, dan akurasi lokasi',
                         style: TextStyle(
                           fontSize: 13,
                           color: AppColors.textSecondary,
@@ -133,14 +167,15 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 26),
 
             // Section 1: BATERAI & LOKASI
             const _SectionLabel('BATERAI & LOKASI'),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             _SettingsCard(
               children: [
                 _SettingsSwitchTile(
+                  icon: Icons.battery_saver_rounded,
                   title: 'Mode Hemat Baterai',
                   subtitle:
                       'Kurangi pembaruan GPS saat masih jauh dari tujuan.',
@@ -149,11 +184,12 @@ class SettingsPage extends ConsumerWidget {
                 ),
                 const _CardDivider(),
                 _SettingsNavTile(
+                  icon: Icons.gps_fixed_rounded,
                   title: 'Akurasi GPS',
                   subtitle: settings.gpsAccuracy,
                   onTap: () => _showOptionPicker(
                     context: context,
-                    title: 'Pilih Akurasi GPS',
+                    title: 'Akurasi GPS',
                     options: AppConstants.gpsAccuracyOptions,
                     currentValue: settings.gpsAccuracy,
                     onSelected: notifier.setGpsAccuracy,
@@ -161,19 +197,20 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
 
             // Section 2: SUARA & GETAR DEFAULT
             const _SectionLabel('SUARA & GETAR DEFAULT'),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             _SettingsCard(
               children: [
                 _SettingsNavTile(
+                  icon: Icons.music_note_rounded,
                   title: 'Nada Dering Default',
                   subtitle: settings.defaultRingtone,
                   onTap: () => _showOptionPicker(
                     context: context,
-                    title: 'Pilih Nada Dering Default',
+                    title: 'Nada Dering Default',
                     options: AppConstants.ringtoneOptions,
                     currentValue: settings.defaultRingtone,
                     onSelected: notifier.setDefaultRingtone,
@@ -181,11 +218,12 @@ class SettingsPage extends ConsumerWidget {
                 ),
                 const _CardDivider(),
                 _SettingsNavTile(
+                  icon: Icons.timer_outlined,
                   title: 'Durasi Alarm Default',
                   subtitle: settings.defaultDuration,
                   onTap: () => _showOptionPicker(
                     context: context,
-                    title: 'Pilih Durasi Alarm Default',
+                    title: 'Durasi Alarm Default',
                     options: AppConstants.durationOptions,
                     currentValue: settings.defaultDuration,
                     onSelected: notifier.setDefaultDuration,
@@ -193,12 +231,14 @@ class SettingsPage extends ConsumerWidget {
                 ),
                 const _CardDivider(),
                 _SettingsSwitchTile(
+                  icon: Icons.vibration_rounded,
                   title: 'Getar Saat Alarm Bunyi',
                   value: settings.vibrateOnAlarm,
                   onChanged: notifier.setVibrateOnAlarm,
                 ),
                 const _CardDivider(),
                 _SettingsSwitchTile(
+                  icon: Icons.volume_up_rounded,
                   title: 'Volume Bertahap',
                   subtitle:
                       'Naikkan volume perlahan agar bangun lebih nyaman.',
@@ -207,11 +247,11 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
 
             // Section 3: TENTANG APLIKASI
             const _SectionLabel('TENTANG APLIKASI'),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             _SettingsCard(
               children: [
                 Padding(
@@ -220,35 +260,48 @@ class SettingsPage extends ConsumerWidget {
                     vertical: 15,
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            AppConstants.appName,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
+                      const _LeadingIconBox(Icons.near_me_rounded),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              AppConstants.appName,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Aplikasi Alarm Berbasis Lokasi',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.textSecondary,
+                            SizedBox(height: 2),
+                            Text(
+                              'Aplikasi Alarm Berbasis Lokasi',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                      Text(
-                        AppConstants.appVersion,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textSecondary,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.subtleFill,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text(
+                          AppConstants.appVersion,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ),
                     ],
@@ -275,10 +328,10 @@ class _SectionLabel extends StatelessWidget {
       child: Text(
         text,
         style: const TextStyle(
-          fontSize: 11.5,
+          fontSize: 11,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.7,
-          color: AppColors.textSecondary,
+          letterSpacing: 0.9,
+          color: AppColors.textTertiary,
         ),
       ),
     );
@@ -295,12 +348,42 @@ class _SettingsCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cardSurface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.025),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: Column(children: children),
+      ),
+    );
+  }
+}
+
+class _LeadingIconBox extends StatelessWidget {
+  const _LeadingIconBox(this.icon);
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: AppColors.pageBackground,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        icon,
+        size: 18,
+        color: AppColors.textPrimary,
       ),
     );
   }
@@ -314,7 +397,7 @@ class _CardDivider extends StatelessWidget {
     return const Divider(
       height: 1,
       thickness: 1,
-      indent: 16,
+      indent: 62,
       endIndent: 16,
       color: AppColors.border,
     );
@@ -323,12 +406,14 @@ class _CardDivider extends StatelessWidget {
 
 class _SettingsSwitchTile extends StatelessWidget {
   const _SettingsSwitchTile({
+    required this.icon,
     required this.title,
     this.subtitle,
     required this.value,
     required this.onChanged,
   });
 
+  final IconData icon;
   final String title;
   final String? subtitle;
   final bool value;
@@ -337,9 +422,11 @@ class _SettingsSwitchTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
         children: [
+          _LeadingIconBox(icon),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,17 +434,17 @@ class _SettingsSwitchTile extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
                   ),
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   Text(
                     subtitle!,
                     style: const TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       color: AppColors.textSecondary,
                       height: 1.3,
                     ),
@@ -367,7 +454,7 @@ class _SettingsSwitchTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Switch(
+          MinimalSwitch(
             value: value,
             onChanged: onChanged,
           ),
@@ -379,11 +466,13 @@ class _SettingsSwitchTile extends StatelessWidget {
 
 class _SettingsNavTile extends StatelessWidget {
   const _SettingsNavTile({
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
   });
 
+  final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -396,6 +485,8 @@ class _SettingsNavTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
+            _LeadingIconBox(icon),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,12 +494,12 @@ class _SettingsNavTile extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   Text(
                     subtitle,
                     style: const TextStyle(
@@ -421,8 +512,8 @@ class _SettingsNavTile extends StatelessWidget {
             ),
             const Icon(
               Icons.chevron_right_rounded,
-              color: AppColors.textSecondary,
-              size: 22,
+              color: AppColors.textTertiary,
+              size: 20,
             ),
           ],
         ),
