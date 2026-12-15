@@ -14,7 +14,12 @@ import 'package:napnap/features/alarm/presentation/providers/location_monitor_pr
 import 'package:napnap/features/settings/presentation/providers/settings_provider.dart';
 
 class AddAlarmPage extends ConsumerStatefulWidget {
-  const AddAlarmPage({super.key});
+  const AddAlarmPage({
+    super.key,
+    this.initialPoint,
+  });
+
+  final LatLng? initialPoint;
 
   @override
   ConsumerState<AddAlarmPage> createState() => _AddAlarmPageState();
@@ -22,17 +27,23 @@ class AddAlarmPage extends ConsumerStatefulWidget {
 
 class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
   final MapController _mapController = MapController();
-  final TextEditingController _locationController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
 
   late LatLng _selectedPoint;
+  String _selectedPlaceName = 'Menentukan lokasi...';
   double _radiusMeters = AppConstants.defaultAlarmRadiusMeters;
   late String _selectedRingtone;
   late String _selectedDuration;
 
   List<PlaceSearchResult> _searchResults = const [];
   bool _isSearching = false;
+  bool _hasSearchedEmpty = false;
+  bool _isResolvingAddress = false;
+  bool _isDraggingMap = false;
+
   Timer? _searchDebounce;
+  Timer? _reverseGeocodeDebounce;
 
   @override
   void initState() {
@@ -40,27 +51,35 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
     final settings = ref.read(settingsProvider);
     final userPos = ref.read(locationMonitorProvider).currentPosition;
 
-    _selectedPoint = userPos ??
+    _selectedPoint = widget.initialPoint ??
+        userPos ??
         const LatLng(
           AppConstants.defaultLatitude,
           AppConstants.defaultLongitude,
         );
     _selectedRingtone = settings.defaultRingtone;
     _selectedDuration = settings.defaultDuration;
-    _locationController.text =
-        userPos != null ? 'Lokasi Terpilih' : 'Stasiun Sudirman';
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduleReverseGeocode(_selectedPoint, immediate: true);
+    });
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
-    _locationController.dispose();
+    _reverseGeocodeDebounce?.cancel();
+    _searchController.dispose();
     _noteController.dispose();
     super.dispose();
   }
 
   void _onSearchChanged(String query) {
     _searchDebounce?.cancel();
+    setState(() {
+      _hasSearchedEmpty = false;
+    });
+
     if (query.trim().length < 2) {
       setState(() {
         _searchResults = const [];
@@ -69,14 +88,17 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
       return;
     }
 
-    _searchDebounce = Timer(const Duration(milliseconds: 500), () {
+    _searchDebounce = Timer(const Duration(milliseconds: 450), () {
       _performSearch(query);
     });
   }
 
   Future<void> _performSearch(String query) async {
     if (query.trim().length < 2) return;
-    setState(() => _isSearching = true);
+    setState(() {
+      _isSearching = true;
+      _hasSearchedEmpty = false;
+    });
 
     final results =
         await ref.read(geocodingServiceProvider).searchPlaces(query);
@@ -85,37 +107,85 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
     setState(() {
       _searchResults = results;
       _isSearching = false;
+      _hasSearchedEmpty = results.isEmpty;
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    setState(() {
+      _searchResults = const [];
+      _isSearching = false;
+      _hasSearchedEmpty = false;
     });
   }
 
   void _selectSearchResult(PlaceSearchResult result) {
     final point = LatLng(result.latitude, result.longitude);
     FocusScope.of(context).unfocus();
+    _reverseGeocodeDebounce?.cancel();
 
     setState(() {
       _selectedPoint = point;
-      _locationController.text = result.shortName;
+      _selectedPlaceName = result.shortName;
+      _searchController.text = result.shortName;
       _searchResults = const [];
+      _hasSearchedEmpty = false;
+      _isResolvingAddress = false;
     });
 
-    _mapController.move(point, 15.5);
+    _mapController.move(point, 15.8);
   }
 
-  Future<void> _onMapTap(LatLng point) async {
+  void _onMapPositionChanged(MapCamera camera, bool hasGesture) {
+    if (!hasGesture) return;
+
+    setState(() {
+      _selectedPoint = camera.center;
+      _isDraggingMap = true;
+      _searchResults = const [];
+      _hasSearchedEmpty = false;
+    });
+
+    _scheduleReverseGeocode(camera.center);
+  }
+
+  void _onMapTap(LatLng point) {
     FocusScope.of(context).unfocus();
     setState(() {
       _selectedPoint = point;
       _searchResults = const [];
+      _hasSearchedEmpty = false;
     });
 
-    final placeName = await ref
-        .read(geocodingServiceProvider)
-        .reverseGeocode(point.latitude, point.longitude);
+    _mapController.move(point, _mapController.camera.zoom);
+    _scheduleReverseGeocode(point, immediate: true);
+  }
 
-    if (!mounted || placeName == null) return;
-    setState(() {
-      _locationController.text = placeName;
-    });
+  void _scheduleReverseGeocode(LatLng point, {bool immediate = false}) {
+    _reverseGeocodeDebounce?.cancel();
+    _reverseGeocodeDebounce = Timer(
+      Duration(milliseconds: immediate ? 100 : 650),
+      () async {
+        if (!mounted) return;
+        setState(() {
+          _isDraggingMap = false;
+          _isResolvingAddress = true;
+        });
+
+        final placeName = await ref
+            .read(geocodingServiceProvider)
+            .reverseGeocode(point.latitude, point.longitude);
+
+        if (!mounted) return;
+        setState(() {
+          _isResolvingAddress = false;
+          _selectedPlaceName = placeName ??
+              'Titik (${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)})';
+        });
+      },
+    );
   }
 
   void _centerToUserLocation() {
@@ -133,12 +203,18 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
       return;
     }
     _onMapTap(userPos);
-    _mapController.move(userPos, 15.5);
+    _mapController.move(userPos, 15.8);
   }
 
   void _saveAlarm() {
+    final title = _selectedPlaceName.startsWith('Menentukan')
+        ? (_searchController.text.trim().isNotEmpty
+            ? _searchController.text.trim()
+            : 'Lokasi Ditandai')
+        : _selectedPlaceName;
+
     ref.read(alarmListProvider.notifier).addAlarm(
-          title: _locationController.text,
+          title: title,
           latitude: _selectedPoint.latitude,
           longitude: _selectedPoint.longitude,
           radiusMeters: _radiusMeters,
@@ -154,13 +230,13 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
   Widget build(BuildContext context) {
     final userPos = ref.watch(locationMonitorProvider).currentPosition;
     final screenHeight = MediaQuery.sizeOf(context).height;
-    final mapHeight = screenHeight * 0.37;
+    final mapHeight = screenHeight * 0.40;
 
     return Scaffold(
       backgroundColor: AppColors.sheetBackground,
       body: Column(
         children: [
-          // Bagian Atas: Peta Interaktif + Frosted Search Bar
+          // Bagian Atas: Peta Interaktif + Pin Tengah + Frosted Search Bar
           SizedBox(
             height: mapHeight,
             width: double.infinity,
@@ -170,8 +246,9 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                   mapController: _mapController,
                   options: MapOptions(
                     initialCenter: _selectedPoint,
-                    initialZoom: 15.0,
+                    initialZoom: 15.5,
                     onTap: (_, point) => _onMapTap(point),
+                    onPositionChanged: _onMapPositionChanged,
                   ),
                   children: [
                     TileLayer(
@@ -186,14 +263,14 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                           radius: _radiusMeters,
                           useRadiusInMeter: true,
                           color: AppColors.primary.withValues(alpha: 0.14),
-                          borderColor: AppColors.primary.withValues(alpha: 0.65),
-                          borderStrokeWidth: 1.5,
+                          borderColor: AppColors.primary.withValues(alpha: 0.7),
+                          borderStrokeWidth: 1.6,
                         ),
                       ],
                     ),
-                    MarkerLayer(
-                      markers: [
-                        if (userPos != null)
+                    if (userPos != null)
+                      MarkerLayer(
+                        markers: [
                           Marker(
                             point: userPos,
                             width: 28,
@@ -219,32 +296,52 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                               ),
                             ),
                           ),
-                        Marker(
-                          point: _selectedPoint,
-                          width: 22,
-                          height: 22,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.primary,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 3,
+                        ],
+                      ),
+                  ],
+                ),
+
+                // Pin Target Tengah Peta (Selalu terlihat jelas & mengikuti geseran peta)
+                IgnorePointer(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 140),
+                          transform: Matrix4.translationValues(
+                            0,
+                            _isDraggingMap ? -12 : -4,
+                            0,
+                          ),
+                          child: const Icon(
+                            Icons.location_on_rounded,
+                            size: 42,
+                            color: AppColors.primary,
+                            shadows: [
+                              Shadow(
+                                color: Colors.black26,
+                                blurRadius: 8,
+                                offset: Offset(0, 3),
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color:
-                                      AppColors.primary.withValues(alpha: 0.35),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
+                            ],
                           ),
                         ),
+                        // Titik bayangan di permukaan peta
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 140),
+                          width: _isDraggingMap ? 8 : 12,
+                          height: _isDraggingMap ? 4 : 5,
+                          decoration: BoxDecoration(
+                            color: AppColors.ink.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        // Offset agar ujung pin tepat berada di titik tengah peta
+                        const SizedBox(height: 36),
                       ],
                     ),
-                  ],
+                  ),
                 ),
 
                 // Hint Pill + Lokasi Saya di Bawah Peta
@@ -262,7 +359,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                           vertical: 7,
                         ),
                         child: Text(
-                          'Ketuk peta untuk pindah pin',
+                          'Geser atau ketuk peta untuk tandai titik',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
@@ -326,7 +423,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                 child: SizedBox(
                                   height: 44,
                                   child: TextField(
-                                    controller: _locationController,
+                                    controller: _searchController,
                                     textInputAction: TextInputAction.search,
                                     onChanged: _onSearchChanged,
                                     onSubmitted: _performSearch,
@@ -358,7 +455,17 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                                 ),
                                               ),
                                             )
-                                          : null,
+                                          : _searchController.text.isNotEmpty
+                                              ? IconButton(
+                                                  onPressed: _clearSearch,
+                                                  icon: const Icon(
+                                                    Icons.close_rounded,
+                                                    size: 18,
+                                                    color:
+                                                        AppColors.textSecondary,
+                                                  ),
+                                                )
+                                              : null,
                                       border: InputBorder.none,
                                       contentPadding:
                                           const EdgeInsets.symmetric(
@@ -374,7 +481,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                         ),
 
                         // Dropdown hasil pencarian lokasi
-                        if (_searchResults.isNotEmpty)
+                        if (_searchResults.isNotEmpty || _hasSearchedEmpty)
                           Container(
                             margin: const EdgeInsets.only(top: 8, left: 52),
                             constraints: const BoxConstraints(maxHeight: 165),
@@ -390,49 +497,61 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                 ),
                               ],
                             ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(18),
-                              child: ListView.separated(
-                                shrinkWrap: true,
-                                padding: EdgeInsets.zero,
-                                itemCount: _searchResults.length,
-                                separatorBuilder: (_, _) => const Divider(
-                                  height: 1,
-                                  color: AppColors.border,
-                                ),
-                                itemBuilder: (context, index) {
-                                  final item = _searchResults[index];
-                                  return ListTile(
-                                    dense: true,
-                                    leading: const Icon(
-                                      Icons.location_on_outlined,
-                                      size: 18,
-                                      color: AppColors.primary,
-                                    ),
-                                    title: Text(
-                                      item.shortName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      item.displayName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
+                            child: _hasSearchedEmpty
+                                ? const Padding(
+                                    padding: EdgeInsets.all(14),
+                                    child: Text(
+                                      'Lokasi tidak ditemukan. Coba kata kunci lain atau geser peta langsung.',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
                                         color: AppColors.textSecondary,
                                       ),
                                     ),
-                                    onTap: () => _selectSearchResult(item),
-                                  );
-                                },
-                              ),
-                            ),
+                                  )
+                                : ClipRRect(
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: ListView.separated(
+                                      shrinkWrap: true,
+                                      padding: EdgeInsets.zero,
+                                      itemCount: _searchResults.length,
+                                      separatorBuilder: (_, _) => const Divider(
+                                        height: 1,
+                                        color: AppColors.border,
+                                      ),
+                                      itemBuilder: (context, index) {
+                                        final item = _searchResults[index];
+                                        return ListTile(
+                                          dense: true,
+                                          leading: const Icon(
+                                            Icons.location_on_outlined,
+                                            size: 18,
+                                            color: AppColors.primary,
+                                          ),
+                                          title: Text(
+                                            item.shortName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textPrimary,
+                                            ),
+                                          ),
+                                          subtitle: Text(
+                                            item.displayName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                          onTap: () =>
+                                              _selectSearchResult(item),
+                                        );
+                                      },
+                                    ),
+                                  ),
                           ),
                       ],
                     ),
@@ -474,10 +593,70 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                     ),
                     Expanded(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+                        padding: const EdgeInsets.fromLTRB(22, 16, 22, 14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Ringkasan Lokasi yang Ditandai
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.pageBackground,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primarySoft,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.location_on_rounded,
+                                      size: 18,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _isResolvingAddress
+                                              ? 'Mencari nama lokasi...'
+                                              : _selectedPlaceName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${_selectedPoint.latitude.toStringAsFixed(5)}, ${_selectedPoint.longitude.toStringAsFixed(5)}',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.textTertiary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+
                             // Header Radius Alarm + Pill Meter
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -561,7 +740,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 18),
 
                             // Nada Dering
                             const Text(
@@ -590,7 +769,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                   )
                                   .toList(),
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 18),
 
                             // Durasi
                             const Text(
@@ -619,7 +798,7 @@ class _AddAlarmPageState extends ConsumerState<AddAlarmPage> {
                                   )
                                   .toList(),
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 18),
 
                             // Catatan
                             const Text(

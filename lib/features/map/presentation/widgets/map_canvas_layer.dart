@@ -11,22 +11,25 @@ class MapCanvasLayer extends StatelessWidget {
     required this.mapController,
     required this.alarms,
     required this.userPos,
+    this.onLongPress,
   });
 
   final MapController mapController;
   final List<LocationAlarm> alarms;
   final LatLng? userPos;
+  final ValueChanged<LatLng>? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     return FlutterMap(
       mapController: mapController,
-      options: const MapOptions(
-        initialCenter: LatLng(
+      options: MapOptions(
+        initialCenter: const LatLng(
           AppConstants.defaultLatitude,
           AppConstants.defaultLongitude,
         ),
         initialZoom: AppConstants.defaultZoom,
+        onLongPress: onLongPress != null ? (_, point) => onLongPress!(point) : null,
       ),
       children: [
         TileLayer(
