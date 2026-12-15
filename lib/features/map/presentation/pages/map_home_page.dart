@@ -125,6 +125,8 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
               mapController: _mapController,
               alarms: alarms,
               userPos: monitorState.currentPosition,
+              onLongPress: (point) =>
+                  context.push(AppRoutes.addAlarm, extra: point),
             ),
           ),
           AlarmSheetPanel(

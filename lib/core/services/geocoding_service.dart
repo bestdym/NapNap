@@ -22,7 +22,8 @@ class PlaceSearchResult {
   final double longitude;
 }
 
-/// Pencarian lokasi (forward & reverse geocoding) menggunakan OpenStreetMap Nominatim.
+/// Pencarian lokasi (forward & reverse geocoding) menggunakan Photon (Komoot)
+/// dengan fallback ke OpenStreetMap Nominatim agar cepat dan andal.
 class GeocodingService {
   static const _headers = {
     'User-Agent': '${AppConstants.osmUserAgentPackageName}/1.0',
@@ -33,9 +34,76 @@ class GeocodingService {
     final trimmed = query.trim();
     if (trimmed.length < 2) return const [];
 
+    // Coba Photon terlebih dahulu (cepat & ramah autocomplete)
+    final photonResults = await _searchWithPhoton(trimmed);
+    if (photonResults.isNotEmpty) return photonResults;
+
+    // Fallback ke Nominatim Indonesia
+    return _searchWithNominatim(trimmed);
+  }
+
+  Future<List<PlaceSearchResult>> _searchWithPhoton(String query) async {
+    try {
+      final uri = Uri.https('photon.komoot.io', '/api/', {
+        'q': query,
+        'limit': '6',
+        // Bias ke wilayah Indonesia (sekitar Jakarta)
+        'lat': '-6.2088',
+        'lon': '106.8456',
+      });
+
+      final response = await http
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode != 200) return const [];
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      final features = decoded['features'] as List<dynamic>? ?? const [];
+
+      return features.map((item) {
+        final feature = item as Map<String, dynamic>;
+        final props = feature['properties'] as Map<String, dynamic>? ?? const {};
+        final geom = feature['geometry'] as Map<String, dynamic>? ?? const {};
+        final coords = geom['coordinates'] as List<dynamic>? ?? const [0, 0];
+
+        final name = (props['name'] as String?)?.trim();
+        final street = (props['street'] as String?)?.trim();
+        final city = (props['city'] as String? ??
+                props['county'] as String? ??
+                props['state'] as String?)
+            ?.trim();
+        final country = (props['country'] as String?)?.trim();
+
+        final shortName = (name != null && name.isNotEmpty)
+            ? name
+            : (street != null && street.isNotEmpty)
+                ? street
+                : (city ?? query);
+
+        final parts = [
+          if (name != null && name.isNotEmpty) name,
+          if (street != null && street.isNotEmpty && street != name) street,
+          if (city != null && city.isNotEmpty) city,
+          if (country != null && country.isNotEmpty) country,
+        ];
+
+        return PlaceSearchResult(
+          shortName: shortName,
+          displayName: parts.isNotEmpty ? parts.join(', ') : shortName,
+          longitude: (coords[0] as num).toDouble(),
+          latitude: (coords[1] as num).toDouble(),
+        );
+      }).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<PlaceSearchResult>> _searchWithNominatim(String query) async {
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-        'q': trimmed,
+        'q': query,
         'format': 'json',
         'limit': '6',
         'addressdetails': '1',
@@ -51,7 +119,7 @@ class GeocodingService {
       final List<dynamic> data = jsonDecode(response.body) as List<dynamic>;
       return data.map((item) {
         final map = item as Map<String, dynamic>;
-        final displayName = (map['display_name'] as String?) ?? trimmed;
+        final displayName = (map['display_name'] as String?) ?? query;
         final name = (map['name'] as String?)?.trim();
         final shortName = (name != null && name.isNotEmpty)
             ? name
