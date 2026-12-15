@@ -220,6 +220,7 @@ class AlarmSheetPanel extends StatelessWidget {
                             itemBuilder: (context, index) {
                               final alarm = alarms[index];
                               return AlarmCard(
+                                key: ValueKey(alarm.id),
                                 alarm: alarm,
                                 distanceMeters: distanceForAlarm(alarm),
                                 onTap: () => onFocusAlarm(alarm),
