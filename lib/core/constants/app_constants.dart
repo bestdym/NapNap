@@ -1,3 +1,5 @@
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+
 /// Konstanta global untuk aplikasi NapNap.
 class AppConstants {
   AppConstants._();
@@ -5,9 +7,22 @@ class AppConstants {
   static const String appName = 'Nap Nap';
   static const String appVersion = 'v1.0.0';
 
+  /// API key Carto Basemaps dari file `.env` (fallback ke --dart-define jika ada).
+  static String get cartoApiKey {
+    if (dotenv.isInitialized) {
+      final envKey = dotenv.env['CARTO_API_KEY']?.trim() ?? '';
+      if (envKey.isNotEmpty) return envKey;
+    }
+    return const String.fromEnvironment('CARTO_API_KEY');
+  }
+
   /// CartoDB Voyager tile URL (tampilan peta terang & bersih seperti mockup).
-  static const String osmTileUrl =
-      'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+  static String get osmTileUrl {
+    final key = cartoApiKey;
+    return key.isEmpty
+        ? 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
+        : 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=$key';
+  }
 
   /// User-Agent package identifier untuk permintaan tile peta.
   static const String osmUserAgentPackageName = 'com.napnap.napnap';

@@ -11,6 +11,7 @@ class HomeTopOverlay extends StatelessWidget {
     required this.scrollOffset,
     required this.isTracking,
     required this.hasUserPosition,
+    required this.isFollowingUser,
     required this.onOpenMap,
     required this.onRecenterUser,
     required this.onOpenSettings,
@@ -20,6 +21,7 @@ class HomeTopOverlay extends StatelessWidget {
   final ValueNotifier<double> scrollOffset;
   final bool isTracking;
   final bool hasUserPosition;
+  final bool isFollowingUser;
   final VoidCallback onOpenMap;
   final VoidCallback onRecenterUser;
   final VoidCallback onOpenSettings;
@@ -176,7 +178,7 @@ class HomeTopOverlay extends StatelessWidget {
                                       child: Icon(
                                         Icons.my_location_rounded,
                                         size: 20,
-                                        color: hasUserPosition
+                                        color: isFollowingUser || hasUserPosition
                                             ? AppColors.primary
                                             : AppColors.textPrimary,
                                       ),
@@ -252,8 +254,7 @@ class _BrandPill extends StatelessWidget {
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color:
-                  isTracking ? const Color(0xFF16A34A) : AppColors.primary,
+              color: isTracking ? AppColors.liveGreen : AppColors.primary,
               shape: BoxShape.circle,
             ),
             child: const SizedBox(width: 9, height: 9),
