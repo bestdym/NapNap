@@ -18,6 +18,7 @@ class MapHudCard extends StatelessWidget {
     required this.isResolvingPlace,
     required this.onToggleSelectedAlarm,
     required this.onTestSelectedAlarm,
+    required this.onEditSelectedAlarm,
     required this.onClearSelection,
     required this.onCreateAlarmAtPickedPoint,
   });
@@ -31,6 +32,7 @@ class MapHudCard extends StatelessWidget {
   final bool isResolvingPlace;
   final ValueChanged<String> onToggleSelectedAlarm;
   final ValueChanged<LocationAlarm> onTestSelectedAlarm;
+  final ValueChanged<LocationAlarm> onEditSelectedAlarm;
   final VoidCallback onClearSelection;
   final ValueChanged<LatLng> onCreateAlarmAtPickedPoint;
 
@@ -79,7 +81,7 @@ class MapHudCard extends StatelessWidget {
             onPressed: () => onTestSelectedAlarm(alarm),
             style: TextButton.styleFrom(
               foregroundColor: AppColors.primary,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               minimumSize: const Size(0, 32),
             ),
             child: const Text(
@@ -87,6 +89,19 @@ class MapHudCard extends StatelessWidget {
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
             ),
           ),
+          IconButton(
+            key: ValueKey('btn_edit_selected_alarm_${alarm.id}'),
+            tooltip: 'Edit alarm',
+            onPressed: () => onEditSelectedAlarm(alarm),
+            icon: const Icon(
+              Icons.edit_outlined,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          ),
+          const SizedBox(width: 2),
           MinimalSwitch(
             value: alarm.isEnabled,
             onChanged: (_) => onToggleSelectedAlarm(alarm.id),

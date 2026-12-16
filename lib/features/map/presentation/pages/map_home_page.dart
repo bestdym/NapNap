@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:napnap/core/constants/app_constants.dart';
 import 'package:napnap/core/router/app_router.dart';
+import 'package:napnap/core/services/alarm_audio_service.dart';
 import 'package:napnap/core/services/geocoding_service.dart';
 import 'package:napnap/core/services/location_service.dart';
 import 'package:napnap/core/theme/app_theme.dart';
@@ -52,6 +53,8 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
 
   bool _isAddingAlarm = false;
   bool _isDraggingMap = false;
+  bool _isPreviewingRingtone = false;
+  String? _editingAlarmId;
   double _returnSheetExtent = _maxSheetSize;
   LatLng _draftPoint = const LatLng(
     AppConstants.defaultLatitude,
@@ -211,36 +214,47 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     if (nextExtent != null) _animateSheetTo(nextExtent);
   }
 
-  void _enterAddAlarmMode({LatLng? initialPoint, String? initialPlaceName}) {
+  void _enterAddAlarmMode({
+    LatLng? initialPoint,
+    String? initialPlaceName,
+    LocationAlarm? editingAlarm,
+  }) {
     final settings = ref.read(settingsProvider);
     final userPos = ref.read(locationMonitorProvider).currentPosition;
-    final targetPoint = initialPoint ??
-        _pickedPoint ??
-        userPos ??
-        const LatLng(
-          AppConstants.defaultLatitude,
-          AppConstants.defaultLongitude,
-        );
+    final targetPoint = editingAlarm != null
+        ? LatLng(editingAlarm.latitude, editingAlarm.longitude)
+        : (initialPoint ??
+            _pickedPoint ??
+            userPos ??
+            const LatLng(
+              AppConstants.defaultLatitude,
+              AppConstants.defaultLongitude,
+            ));
 
     _reverseGeocodeDebounce?.cancel();
     _reverseGeocodeToken++;
-    _noteController.clear();
+    ref.read(alarmAudioServiceProvider).stopPreview();
+    _noteController.text = editingAlarm?.note ?? '';
     _returnSheetExtent = _sheetExtent.value;
 
     setState(() {
       _isAddingAlarm = true;
+      _editingAlarmId = editingAlarm?.id;
       _isDraggingMap = false;
+      _isPreviewingRingtone = false;
       _isSearchOpen = false;
       _followUser = false;
       _selectedAlarmId = null;
       _pickedPoint = null;
       _pickedPlaceName = null;
       _draftPoint = targetPoint;
-      _draftRadiusMeters = AppConstants.defaultAlarmRadiusMeters;
-      _draftRingtone = settings.defaultRingtone;
-      _draftDuration = settings.defaultDuration;
-      _draftPlaceName = initialPlaceName ?? 'Menentukan lokasi...';
-      _isResolvingPlace = initialPlaceName == null;
+      _draftRadiusMeters =
+          editingAlarm?.radiusMeters ?? AppConstants.defaultAlarmRadiusMeters;
+      _draftRingtone = editingAlarm?.ringtone ?? settings.defaultRingtone;
+      _draftDuration = editingAlarm?.duration ?? settings.defaultDuration;
+      _draftPlaceName =
+          editingAlarm?.title ?? initialPlaceName ?? 'Menentukan lokasi...';
+      _isResolvingPlace = editingAlarm == null && initialPlaceName == null;
     });
 
     _moveCameraVisible(
@@ -250,7 +264,7 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     );
     _animateSheetTo(_addAlarmSheetSize);
 
-    if (initialPlaceName == null) {
+    if (editingAlarm == null && initialPlaceName == null) {
       _scheduleReverseGeocode(targetPoint, immediate: true);
     }
   }
@@ -259,10 +273,13 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     FocusScope.of(context).unfocus();
     _reverseGeocodeDebounce?.cancel();
     _reverseGeocodeToken++;
+    ref.read(alarmAudioServiceProvider).stopPreview();
 
     setState(() {
       _isAddingAlarm = false;
+      _editingAlarmId = null;
       _isDraggingMap = false;
+      _isPreviewingRingtone = false;
       _isSearchOpen = false;
       _isResolvingPlace = false;
     });
@@ -273,19 +290,51 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     final title = _draftPlaceName.startsWith('Menentukan')
         ? 'Lokasi Ditandai'
         : _draftPlaceName;
+    final notifier = ref.read(alarmListProvider.notifier);
 
-    ref.read(alarmListProvider.notifier).addAlarm(
-          title: title,
-          latitude: _draftPoint.latitude,
-          longitude: _draftPoint.longitude,
-          radiusMeters: _draftRadiusMeters,
-          ringtone: _draftRingtone,
-          duration: _draftDuration,
-          note: _noteController.text,
-        );
+    if (_editingAlarmId != null) {
+      notifier.updateAlarm(
+        id: _editingAlarmId!,
+        title: title,
+        latitude: _draftPoint.latitude,
+        longitude: _draftPoint.longitude,
+        radiusMeters: _draftRadiusMeters,
+        ringtone: _draftRingtone,
+        duration: _draftDuration,
+        note: _noteController.text,
+      );
+    } else {
+      notifier.addAlarm(
+        title: title,
+        latitude: _draftPoint.latitude,
+        longitude: _draftPoint.longitude,
+        radiusMeters: _draftRadiusMeters,
+        ringtone: _draftRingtone,
+        duration: _draftDuration,
+        note: _noteController.text,
+      );
+    }
 
+    ref.read(locationMonitorProvider.notifier).ensureBackgroundPermissionIfNeeded();
     _exitAddAlarmMode(
       targetExtent: _returnSheetExtent > 0.75 ? _maxSheetSize : _midSheetSize,
+    );
+  }
+
+  Future<void> _toggleRingtonePreview() async {
+    final audio = ref.read(alarmAudioServiceProvider);
+    if (_isPreviewingRingtone) {
+      await audio.stopPreview();
+      if (mounted) setState(() => _isPreviewingRingtone = false);
+      return;
+    }
+
+    setState(() => _isPreviewingRingtone = true);
+    await audio.previewRingtone(
+      _draftRingtone,
+      onFinished: () {
+        if (mounted) setState(() => _isPreviewingRingtone = false);
+      },
     );
   }
 
@@ -512,9 +561,15 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
               onZoomOut: () => _zoomBy(-1.0),
               onFitAllAlarms: () =>
                   _fitAllAlarms(alarms, monitorState.currentPosition),
-              onToggleSelectedAlarm: (id) =>
-                  ref.read(alarmListProvider.notifier).toggleAlarm(id),
+              onToggleSelectedAlarm: (id) {
+                ref.read(alarmListProvider.notifier).toggleAlarm(id);
+                ref
+                    .read(locationMonitorProvider.notifier)
+                    .ensureBackgroundPermissionIfNeeded();
+              },
               onTestSelectedAlarm: monitorNotifier.triggerTestAlarm,
+              onEditSelectedAlarm: (alarm) =>
+                  _enterAddAlarmMode(editingAlarm: alarm),
               onClearSelection: _clearMapSelection,
               onCreateAlarmAtPickedPoint: (point) => _enterAddAlarmMode(
                 initialPoint: point,
@@ -532,24 +587,46 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
               maxSheetSize: _maxSheetSize,
               isAddingAlarm: _isAddingAlarm,
               addAlarmForm: AddAlarmSheetContent(
+                isEditing: _editingAlarmId != null,
                 selectedPoint: _draftPoint,
                 placeName: _draftPlaceName,
                 isResolvingAddress: _isResolvingPlace,
                 radiusMeters: _draftRadiusMeters,
                 selectedRingtone: _draftRingtone,
                 selectedDuration: _draftDuration,
+                isPreviewingRingtone: _isPreviewingRingtone,
                 noteController: _noteController,
                 onRadiusChanged: (v) => setState(() => _draftRadiusMeters = v),
-                onRingtoneChanged: (v) => setState(() => _draftRingtone = v),
+                onRingtoneChanged: (v) {
+                  setState(() => _draftRingtone = v);
+                  if (_isPreviewingRingtone) {
+                    ref.read(alarmAudioServiceProvider).previewRingtone(
+                          v,
+                          onFinished: () {
+                            if (mounted) {
+                              setState(() => _isPreviewingRingtone = false);
+                            }
+                          },
+                        );
+                  }
+                },
+                onToggleRingtonePreview: _toggleRingtonePreview,
                 onDurationChanged: (v) => setState(() => _draftDuration = v),
               ),
-              addAlarmFooter: AddAlarmSaveFooter(onSave: _saveDraftAlarm),
+              addAlarmFooter: AddAlarmSaveFooter(
+                isEditing: _editingAlarmId != null,
+                onSave: _saveDraftAlarm,
+              ),
               distanceForAlarm: monitorNotifier.distanceToAlarm,
               onExpandSheet: () => _animateSheetTo(_maxSheetSize),
               onFocusAlarm: (alarm) =>
                   _selectAlarm(alarm, expandMidSheet: true),
-              onToggleAlarm: (id) =>
-                  ref.read(alarmListProvider.notifier).toggleAlarm(id),
+              onToggleAlarm: (id) {
+                ref.read(alarmListProvider.notifier).toggleAlarm(id);
+                ref
+                    .read(locationMonitorProvider.notifier)
+                    .ensureBackgroundPermissionIfNeeded();
+              },
               onTestAlarm: monitorNotifier.triggerTestAlarm,
               onDeleteAlarm: (id) {
                 if (_selectedAlarmId == id) {

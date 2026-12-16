@@ -3,35 +3,106 @@ import 'package:latlong2/latlong.dart';
 import 'package:napnap/core/constants/app_constants.dart';
 import 'package:napnap/core/theme/app_theme.dart';
 
-/// Konten form pengaturan alarm lokasi baru untuk ditampilkan di dalam bottom sheet.
+/// Konten form tambah/edit alarm lokasi untuk ditampilkan di dalam bottom sheet.
 class AddAlarmSheetContent extends StatelessWidget {
   const AddAlarmSheetContent({
     super.key,
+    required this.isEditing,
     required this.selectedPoint,
     required this.placeName,
     required this.isResolvingAddress,
     required this.radiusMeters,
     required this.selectedRingtone,
     required this.selectedDuration,
+    required this.isPreviewingRingtone,
     required this.noteController,
     required this.onRadiusChanged,
     required this.onRingtoneChanged,
+    required this.onToggleRingtonePreview,
     required this.onDurationChanged,
   });
 
+  final bool isEditing;
   final LatLng selectedPoint;
   final String placeName;
   final bool isResolvingAddress;
   final double radiusMeters;
   final String selectedRingtone;
   final String selectedDuration;
+  final bool isPreviewingRingtone;
   final TextEditingController noteController;
   final ValueChanged<double> onRadiusChanged;
   final ValueChanged<String> onRingtoneChanged;
+  final VoidCallback onToggleRingtonePreview;
   final ValueChanged<String> onDurationChanged;
+
+  Future<void> _pickCustomDuration(BuildContext context) async {
+    final currentMatch = RegExp(r'(\d+)').firstMatch(selectedDuration);
+    var minutes = int.tryParse(currentMatch?.group(1) ?? '') ?? 10;
+    minutes = minutes.clamp(1, 30);
+
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              title: const Text(
+                'Durasi Alarm Kustom',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$minutes Menit',
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  Slider(
+                    value: minutes.toDouble(),
+                    min: 1,
+                    max: 30,
+                    divisions: 29,
+                    onChanged: (v) =>
+                        setDialogState(() => minutes = v.round()),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(minutes),
+                  child: const Text('Pakai'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (picked != null) {
+      onDurationChanged('$picked Menit');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final standardDurations =
+        AppConstants.durationOptions.where((d) => d != 'Lainnya').toList();
+    final isCustomDuration = !standardDurations.contains(selectedDuration);
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 10, 22, 14),
       child: Column(
@@ -48,9 +119,9 @@ class AddAlarmSheetContent extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          const Text(
-            'Tambah Alarm',
-            style: TextStyle(
+          Text(
+            isEditing ? 'Edit Alarm' : 'Tambah Alarm',
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,
@@ -130,15 +201,42 @@ class AddAlarmSheetContent extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Nada Dering',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Nada Dering',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey('btn_preview_ringtone'),
+                onPressed: onToggleRingtonePreview,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 28),
+                ),
+                icon: Icon(
+                  isPreviewingRingtone
+                      ? Icons.stop_rounded
+                      : Icons.volume_up_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  isPreviewingRingtone ? 'Hentikan' : 'Putar',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -165,15 +263,23 @@ class AddAlarmSheetContent extends StatelessWidget {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: AppConstants.durationOptions
-                .map(
-                  (option) => _MinimalChip(
-                    label: option,
-                    isSelected: selectedDuration == option,
-                    onTap: () => onDurationChanged(option),
-                  ),
-                )
-                .toList(),
+            children: AppConstants.durationOptions.map((option) {
+              if (option == 'Lainnya') {
+                final label = isCustomDuration && selectedDuration != 'Lainnya'
+                    ? 'Lainnya ($selectedDuration)'
+                    : 'Lainnya';
+                return _MinimalChip(
+                  label: label,
+                  isSelected: isCustomDuration,
+                  onTap: () => _pickCustomDuration(context),
+                );
+              }
+              return _MinimalChip(
+                label: option,
+                isSelected: selectedDuration == option,
+                onTap: () => onDurationChanged(option),
+              );
+            }).toList(),
           ),
           const SizedBox(height: 16),
           const Text(
@@ -226,9 +332,11 @@ class AddAlarmSheetContent extends StatelessWidget {
 class AddAlarmSaveFooter extends StatelessWidget {
   const AddAlarmSaveFooter({
     super.key,
+    required this.isEditing,
     required this.onSave,
   });
 
+  final bool isEditing;
   final VoidCallback onSave;
 
   @override
@@ -256,7 +364,7 @@ class AddAlarmSaveFooter extends StatelessWidget {
                 letterSpacing: -0.2,
               ),
             ),
-            child: const Text('Simpan Alarm'),
+            child: Text(isEditing ? 'Simpan Perubahan' : 'Simpan Alarm'),
           ),
         ),
       ),

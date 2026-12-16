@@ -29,6 +29,7 @@ class MapActiveControls extends StatelessWidget {
     required this.onFitAllAlarms,
     required this.onToggleSelectedAlarm,
     required this.onTestSelectedAlarm,
+    required this.onEditSelectedAlarm,
     required this.onClearSelection,
     required this.onCreateAlarmAtPickedPoint,
   });
@@ -50,6 +51,7 @@ class MapActiveControls extends StatelessWidget {
   final VoidCallback onFitAllAlarms;
   final ValueChanged<String> onToggleSelectedAlarm;
   final ValueChanged<LocationAlarm> onTestSelectedAlarm;
+  final ValueChanged<LocationAlarm> onEditSelectedAlarm;
   final VoidCallback onClearSelection;
   final ValueChanged<LatLng> onCreateAlarmAtPickedPoint;
 
@@ -166,6 +168,7 @@ class MapActiveControls extends StatelessWidget {
                       isResolvingPlace: isResolvingPlace,
                       onToggleSelectedAlarm: onToggleSelectedAlarm,
                       onTestSelectedAlarm: onTestSelectedAlarm,
+                      onEditSelectedAlarm: onEditSelectedAlarm,
                       onClearSelection: onClearSelection,
                       onCreateAlarmAtPickedPoint: onCreateAlarmAtPickedPoint,
                     ),
