@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -46,12 +47,36 @@ class LocationService {
     return LocationAccuracy.medium;
   }
 
+  /// Mengambil posisi terakhir yang tersimpan di perangkat (instan, khusus mobile).
+  Future<Position?> getLastKnownPosition() async {
+    if (kIsWeb) return null;
+    try {
+      return await Geolocator.getLastKnownPosition();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Mengambil posisi terkini dengan timeout agar tidak hang di dalam ruangan,
+  /// lalu fallback ke akurasi rendah (Wi-Fi/seluler) jika sinyal satelit GPS lemah.
   Future<Position> getCurrentPosition({
     LocationAccuracy accuracy = LocationAccuracy.high,
-  }) {
-    return Geolocator.getCurrentPosition(
-      locationSettings: LocationSettings(accuracy: accuracy),
-    );
+  }) async {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(
+          accuracy: accuracy,
+          timeLimit: const Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      return Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+    }
   }
 
   Stream<Position> watchPosition({
@@ -65,6 +90,10 @@ class LocationService {
       ),
     );
   }
+
+  Future<bool> openLocationSettings() => Geolocator.openLocationSettings();
+
+  Future<bool> openAppSettings() => Geolocator.openAppSettings();
 
   /// Menghitung jarak dalam meter antara dua titik koordinat.
   double distanceBetween({

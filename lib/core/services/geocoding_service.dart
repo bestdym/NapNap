@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:napnap/core/constants/app_constants.dart';
@@ -25,10 +26,12 @@ class PlaceSearchResult {
 /// Pencarian lokasi (forward & reverse geocoding) menggunakan Photon (Komoot)
 /// dengan fallback ke OpenStreetMap Nominatim agar cepat dan andal.
 class GeocodingService {
-  static const _headers = {
-    'User-Agent': '${AppConstants.osmUserAgentPackageName}/1.0',
-    'Accept-Language': 'id,en',
-  };
+  static Map<String, String> get _headers => kIsWeb
+      ? const {'Accept-Language': 'id,en'}
+      : const {
+          'User-Agent': '${AppConstants.osmUserAgentPackageName}/1.0',
+          'Accept-Language': 'id,en',
+        };
 
   Future<List<PlaceSearchResult>> searchPlaces(String query) async {
     final trimmed = query.trim();

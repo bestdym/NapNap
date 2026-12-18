@@ -152,15 +152,33 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
 
     if (moveCamera) {
       final status = ref.read(locationMonitorProvider).accessStatus;
-      final message = switch (status) {
-        LocationAccessStatus.serviceDisabled =>
-          'GPS mati. Aktifkan layanan lokasi di perangkat Anda.',
-        LocationAccessStatus.deniedForever =>
-          'Izin lokasi ditolak permanen. Aktifkan di Pengaturan aplikasi.',
-        _ => 'Izin lokasi diperlukan untuk memantau posisi Anda.',
+      final locationService = ref.read(locationServiceProvider);
+      final (message, action) = switch (status) {
+        LocationAccessStatus.serviceDisabled => (
+            'GPS mati. Aktifkan layanan lokasi di perangkat Anda.',
+            SnackBarAction(
+              label: 'Aktifkan',
+              onPressed: locationService.openLocationSettings,
+            ),
+          ),
+        LocationAccessStatus.deniedForever => (
+            'Izin lokasi ditolak permanen. Aktifkan di Pengaturan aplikasi.',
+            SnackBarAction(
+              label: 'Pengaturan',
+              onPressed: locationService.openAppSettings,
+            ),
+          ),
+        LocationAccessStatus.granted => (
+            'Sedang mencari sinyal GPS. Pastikan Anda dekat jendela atau di luar ruangan.',
+            null,
+          ),
+        _ => (
+            'Izin lokasi diperlukan untuk memantau posisi Anda.',
+            null,
+          ),
       };
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
+        SnackBar(content: Text(message), action: action),
       );
     }
   }
