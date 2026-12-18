@@ -46,6 +46,7 @@ dependencies:
   go_router: ^17.5.0
   http: ^1.7.0
   uuid: ^4.7.0
+  flutter_dotenv: ^6.0.2
 
 dev_dependencies:
   flutter_test:
@@ -71,6 +72,7 @@ flutter:
 
   assets:
     - assets/audio/
+    - .env
 
   # To add assets to your application, add an assets section, like this:
   # assets:

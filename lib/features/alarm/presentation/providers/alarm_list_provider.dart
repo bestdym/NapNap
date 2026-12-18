@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:napnap/core/services/background_service.dart';
 import 'package:napnap/core/theme/app_theme.dart';
 import 'package:napnap/features/alarm/domain/models/location_alarm.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,9 +56,33 @@ class AlarmListNotifier extends StateNotifier<List<LocationAlarm>> {
     _loadFromStorage();
   }
 
+  bool _hasMutated = false;
+
   Future<void> _loadFromStorage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_alarmsStorageKey);
+      if (raw == null) {
+        // Pastikan default sample tersimpan agar background isolate dapat membacanya.
+        await _saveToStorage(state);
+        return;
+      }
+
+      final List<dynamic> decoded = jsonDecode(raw) as List<dynamic>;
+      final loaded = decoded
+          .map((e) => LocationAlarm.fromJson(e as Map<String, dynamic>))
+          .toList();
+      if (mounted && !_hasMutated) {
+        state = loaded;
+      }
+    } catch (_) {}
+  }
+
+  /// Memuat ulang daftar alarm dari storage (mis. setelah background service memicu alarm).
+  Future<void> reloadFromStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
       final raw = prefs.getString(_alarmsStorageKey);
       if (raw == null) return;
 
@@ -68,9 +93,7 @@ class AlarmListNotifier extends StateNotifier<List<LocationAlarm>> {
       if (mounted) {
         state = loaded;
       }
-    } catch (_) {
-      // Gunakan data default jika gagal membaca storage.
-    }
+    } catch (_) {}
   }
 
   Future<void> _saveToStorage(List<LocationAlarm> alarms) async {
@@ -78,28 +101,33 @@ class AlarmListNotifier extends StateNotifier<List<LocationAlarm>> {
       final prefs = await SharedPreferences.getInstance();
       final encoded = jsonEncode(alarms.map((a) => a.toJson()).toList());
       await prefs.setString(_alarmsStorageKey, encoded);
+      await BackgroundTrackingService.syncServiceState(
+        hasActiveAlarms: alarms.any((a) => a.isEnabled),
+      );
     } catch (_) {}
   }
 
+  void _commit(List<LocationAlarm> updated) {
+    _hasMutated = true;
+    state = updated;
+    _saveToStorage(updated);
+  }
+
   void toggleAlarm(String id) {
-    final updated = [
+    _commit([
       for (final alarm in state)
         if (alarm.id == id)
           alarm.copyWith(isEnabled: !alarm.isEnabled)
         else
           alarm,
-    ];
-    state = updated;
-    _saveToStorage(updated);
+    ]);
   }
 
   void setAlarmEnabled(String id, bool enabled) {
-    final updated = [
+    _commit([
       for (final alarm in state)
         if (alarm.id == id) alarm.copyWith(isEnabled: enabled) else alarm,
-    ];
-    state = updated;
-    _saveToStorage(updated);
+    ]);
   }
 
   void addAlarm({
@@ -127,14 +155,37 @@ class AlarmListNotifier extends StateNotifier<List<LocationAlarm>> {
       colorValue: accentColor.toARGB32(),
     );
 
-    final updated = [newAlarm, ...state];
-    state = updated;
-    _saveToStorage(updated);
+    _commit([newAlarm, ...state]);
+  }
+
+  void updateAlarm({
+    required String id,
+    required String title,
+    required double latitude,
+    required double longitude,
+    required double radiusMeters,
+    required String ringtone,
+    required String duration,
+    String note = '',
+  }) {
+    _commit([
+      for (final alarm in state)
+        if (alarm.id == id)
+          alarm.copyWith(
+            title: title.trim().isEmpty ? 'Lokasi Ditandai' : title.trim(),
+            latitude: latitude,
+            longitude: longitude,
+            radiusMeters: radiusMeters,
+            ringtone: ringtone,
+            duration: duration,
+            note: note.trim(),
+          )
+        else
+          alarm,
+    ]);
   }
 
   void removeAlarm(String id) {
-    final updated = state.where((alarm) => alarm.id != id).toList();
-    state = updated;
-    _saveToStorage(updated);
+    _commit(state.where((alarm) => alarm.id != id).toList());
   }
 }

@@ -11,18 +11,24 @@ class HomeTopOverlay extends StatelessWidget {
     required this.scrollOffset,
     required this.isTracking,
     required this.hasUserPosition,
+    required this.isFollowingUser,
+    required this.isAddingAlarm,
     required this.onOpenMap,
     required this.onRecenterUser,
     required this.onOpenSettings,
+    required this.onExitAddAlarm,
   });
 
   final ValueNotifier<double> sheetExtent;
   final ValueNotifier<double> scrollOffset;
   final bool isTracking;
   final bool hasUserPosition;
+  final bool isFollowingUser;
+  final bool isAddingAlarm;
   final VoidCallback onOpenMap;
   final VoidCallback onRecenterUser;
   final VoidCallback onOpenSettings;
+  final VoidCallback onExitAddAlarm;
 
   @override
   Widget build(BuildContext context) {
@@ -40,8 +46,15 @@ class HomeTopOverlay extends StatelessWidget {
             final heroProgress =
                 (fullProgress * (1.0 - scrollCollapse)).clamp(0.0, 1.0);
             final easedHero = Curves.easeInOutCubic.transform(heroProgress);
+            final addAlarmBackdrop = isAddingAlarm
+                ? ((sheetExtent.value - 0.72) / 0.28).clamp(0.0, 1.0)
+                : 0.0;
+            final listBackdrop = (fullProgress * scrollCollapse).clamp(0.0, 1.0);
             final backdropAlpha =
-                (fullProgress * scrollCollapse).clamp(0.0, 1.0);
+                addAlarmBackdrop > listBackdrop ? addAlarmBackdrop : listBackdrop;
+            final backdropColor = isAddingAlarm
+                ? AppColors.sheetBackground
+                : AppColors.pageBackground;
 
             final pillAlignment = Alignment.lerp(
               Alignment.topLeft,
@@ -67,11 +80,10 @@ class HomeTopOverlay extends StatelessWidget {
                             end: Alignment.bottomCenter,
                             stops: const [0.0, 0.72, 1.0],
                             colors: [
-                              AppColors.pageBackground
-                                  .withValues(alpha: backdropAlpha),
-                              AppColors.pageBackground
+                              backdropColor.withValues(alpha: backdropAlpha),
+                              backdropColor
                                   .withValues(alpha: backdropAlpha * 0.92),
-                              AppColors.pageBackground.withValues(alpha: 0.0),
+                              backdropColor.withValues(alpha: 0.0),
                             ],
                           ),
                         ),
@@ -83,21 +95,60 @@ class HomeTopOverlay extends StatelessWidget {
                   left: 16,
                   right: 16,
                   child: IgnorePointer(
-                    child: Align(
-                      key: const ValueKey('brand_pill_align'),
-                      alignment: pillAlignment,
-                      child: Transform.scale(
-                        key: const ValueKey('brand_pill_scale'),
-                        scale: pillScale,
+                    ignoring: isAddingAlarm,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: isAddingAlarm ? 0.0 : 1.0,
+                      child: Align(
+                        key: const ValueKey('brand_pill_align'),
                         alignment: pillAlignment,
-                        child: _BrandPill(
-                          isTracking: isTracking,
-                          easedHero: easedHero,
+                        child: Transform.scale(
+                          key: const ValueKey('brand_pill_scale'),
+                          scale: pillScale,
+                          alignment: pillAlignment,
+                          child: _BrandPill(
+                            isTracking: isTracking,
+                            easedHero: easedHero,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
+                if (isAddingAlarm)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    child: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 16, top: 12),
+                        child: Tooltip(
+                          message: 'Kembali',
+                          child: Material(
+                            color: Colors.white,
+                            shape: const CircleBorder(),
+                            elevation: 3,
+                            shadowColor: Colors.black.withValues(alpha: 0.12),
+                            child: InkWell(
+                              key: const ValueKey('btn_exit_add_alarm'),
+                              onTap: onExitAddAlarm,
+                              customBorder: const CircleBorder(),
+                              child: const SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: Icon(
+                                  Icons.arrow_back_rounded,
+                                  size: 20,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -114,8 +165,9 @@ class HomeTopOverlay extends StatelessWidget {
               child: ValueListenableBuilder<double>(
                 valueListenable: sheetExtent,
                 builder: (context, extent, _) {
-                  final fullProgress =
-                      AlarmSheetPanel.computeFullProgress(extent);
+                  final fullProgress = isAddingAlarm
+                      ? 0.0
+                      : AlarmSheetPanel.computeFullProgress(extent);
                   final t = Curves.easeInOutCubic.transform(fullProgress);
                   final mapLabelOpacity = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
                   final gpsIconOpacity = ((0.55 - t) / 0.55).clamp(0.0, 1.0);
@@ -176,7 +228,7 @@ class HomeTopOverlay extends StatelessWidget {
                                       child: Icon(
                                         Icons.my_location_rounded,
                                         size: 20,
-                                        color: hasUserPosition
+                                        color: isFollowingUser || hasUserPosition
                                             ? AppColors.primary
                                             : AppColors.textPrimary,
                                       ),
@@ -252,8 +304,7 @@ class _BrandPill extends StatelessWidget {
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color:
-                  isTracking ? const Color(0xFF16A34A) : AppColors.primary,
+              color: isTracking ? AppColors.liveGreen : AppColors.primary,
               shape: BoxShape.circle,
             ),
             child: const SizedBox(width: 9, height: 9),

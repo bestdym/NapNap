@@ -1,10 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:napnap/core/services/alarm_audio_service.dart';
+import 'package:napnap/core/services/background_service.dart';
 import 'package:napnap/core/services/location_service.dart';
 import 'package:napnap/core/services/notification_service.dart';
 import 'package:napnap/core/services/permission_service.dart';
@@ -57,27 +59,70 @@ final locationMonitorProvider =
 );
 
 /// Memantau GPS secara real-time, menghitung jarak ke setiap alarm aktif,
-/// dan menyalakan suara + getar + notifikasi ketika masuk radius geofence.
+/// menyalakan suara + getar + notifikasi ketika masuk radius geofence,
+/// serta menyinkronkan pemantauan latar belakang.
 class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
   LocationMonitorNotifier(this._ref) : super(const LocationMonitorState()) {
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        BackgroundTrackingService.setForegroundState(true);
+        _ref.read(alarmListProvider.notifier).reloadFromStorage();
+      },
+      onPause: () {
+        BackgroundTrackingService.setForegroundState(false);
+      },
+      onInactive: () {
+        BackgroundTrackingService.setForegroundState(false);
+      },
+    );
+
     _ref.listen<AppSettings>(settingsProvider, (previous, next) {
       if (state.isTracking &&
           (previous?.gpsAccuracy != next.gpsAccuracy ||
               previous?.batterySaverMode != next.batterySaverMode)) {
         _startPositionStream();
       }
+      if (BackgroundTrackingService.isSupportedPlatform &&
+          previous != next) {
+        BackgroundTrackingService.syncServiceState(
+          hasActiveAlarms: _ref.read(alarmListProvider).any((a) => a.isEnabled),
+        );
+      }
     });
 
     _ref.listen<List<LocationAlarm>>(alarmListProvider, (previous, next) {
+      final active = state.ringingAlarm;
+      if (active != null) {
+        final updated = next.where((a) => a.id == active.id).firstOrNull;
+        if (updated == null || (!state.isTestRing && !updated.isEnabled)) {
+          dismissActiveAlarm();
+          return;
+        }
+      }
+
       final pos = state.currentPosition;
       if (pos != null) {
         _evaluateGeofences(pos, next);
       }
     });
+
+    if (BackgroundTrackingService.isSupportedPlatform) {
+      _bgTriggerSub = FlutterBackgroundService()
+          .on('backgroundAlarmTriggered')
+          .listen((event) {
+        final alarmId = event?['alarmId'] as String?;
+        final distance = (event?['distance'] as num?)?.toDouble() ?? 0.0;
+        if (alarmId != null) {
+          _showBackgroundTriggeredOverlay(alarmId, distance);
+        }
+      });
+    }
   }
 
   final Ref _ref;
   StreamSubscription<Position>? _positionSub;
+  StreamSubscription<Map<String, dynamic>?>? _bgTriggerSub;
+  late final AppLifecycleListener _lifecycleListener;
 
   LocationService get _locationService => _ref.read(locationServiceProvider);
   AlarmAudioService get _audioService => _ref.read(alarmAudioServiceProvider);
@@ -86,7 +131,8 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
 
   Future<LatLng?> initializeAndTrack() async {
     try {
-      if (!kIsWeb) {
+      if (BackgroundTrackingService.isSupportedPlatform) {
+        _notificationService.setOnDismissAction((_) => dismissActiveAlarm());
         await _notificationService.initialize();
         await _ref
             .read(permissionServiceProvider)
@@ -121,7 +167,26 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
     } catch (_) {}
 
     _startPositionStream();
+
+    if (BackgroundTrackingService.isSupportedPlatform) {
+      final hasActive = _ref.read(alarmListProvider).any((a) => a.isEnabled);
+      await BackgroundTrackingService.syncServiceState(
+        hasActiveAlarms: hasActive,
+      );
+      BackgroundTrackingService.setForegroundState(true);
+    }
+
     return latestPos;
+  }
+
+  /// Meminta izin lokasi latar belakang saat pengguna mengaktifkan/menyimpan alarm.
+  Future<void> ensureBackgroundPermissionIfNeeded() async {
+    if (!BackgroundTrackingService.isSupportedPlatform) return;
+    try {
+      await _ref
+          .read(permissionServiceProvider)
+          .requestBackgroundLocationPermission();
+    } catch (_) {}
   }
 
   void _startPositionStream() {
@@ -184,6 +249,21 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
     }
   }
 
+  void _showBackgroundTriggeredOverlay(String alarmId, double distance) {
+    if (!mounted) return;
+    final alarm = _ref
+        .read(alarmListProvider)
+        .where((a) => a.id == alarmId)
+        .firstOrNull;
+    if (alarm == null) return;
+
+    state = state.copyWith(
+      ringingAlarm: alarm,
+      ringingDistanceMeters: distance,
+      isTestRing: false,
+    );
+  }
+
   Future<void> triggerTestAlarm(LocationAlarm alarm) async {
     final distance = distanceToAlarm(alarm) ?? 0;
     await _triggerAlarm(alarm, distanceMeters: distance, isTest: true);
@@ -220,24 +300,30 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
   Future<void> dismissActiveAlarm() async {
     final active = state.ringingAlarm;
     final wasTest = state.isTestRing;
+    if (active == null && !_audioService.isPlaying) return;
+
+    // Bersihkan state overlay terlebih dahulu agar idempoten saat listener
+    // alarmListProvider menerima pembaruan setAlarmEnabled(active.id, false).
+    if (mounted) {
+      state = state.copyWith(clearRinging: true);
+    }
 
     await _audioService.stopAlarm();
+    BackgroundTrackingService.stopAlarmAudio();
+
     if (active != null) {
       await _notificationService.cancelAlarmNotification(active.id);
-      // Jika alarm terpicu karena lokasi asli, matikan toggle-nya agar tidak langsung berbunyi ulang.
       if (!wasTest) {
         _ref.read(alarmListProvider.notifier).setAlarmEnabled(active.id, false);
       }
-    }
-
-    if (mounted) {
-      state = state.copyWith(clearRinging: true);
     }
   }
 
   @override
   void dispose() {
+    _lifecycleListener.dispose();
     _positionSub?.cancel();
+    _bgTriggerSub?.cancel();
     super.dispose();
   }
 }
