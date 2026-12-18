@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:napnap/core/constants/app_constants.dart';
+import 'package:napnap/core/services/alarm_window_service.dart';
 import 'package:napnap/core/theme/app_theme.dart';
 import 'package:napnap/core/widgets/minimal_widgets.dart';
 import 'package:napnap/features/settings/presentation/providers/settings_provider.dart';
@@ -195,6 +196,23 @@ class SettingsPage extends ConsumerWidget {
                     onSelected: notifier.setGpsAccuracy,
                   ),
                 ),
+                if (AlarmWindowService.isAndroid) ...[
+                  const _CardDivider(),
+                  FutureBuilder<bool>(
+                    future: AlarmWindowService.canUseFullScreenIntent(),
+                    builder: (context, snapshot) {
+                      final allowed = snapshot.data ?? true;
+                      return _SettingsNavTile(
+                        icon: Icons.screen_lock_portrait_rounded,
+                        title: 'Popup Layar Terkunci',
+                        subtitle: allowed
+                            ? 'Diizinkan — tampil saat layar mati'
+                            : 'Ketuk untuk izinkan popup di lock screen',
+                        onTap: AlarmWindowService.openFullScreenIntentSettings,
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 22),

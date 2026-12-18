@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _alarmsStorageKey = 'napnap_saved_alarms_v1';
 const _settingsStorageKey = 'napnap_settings_v1';
+const activeRingingStorageKey = 'napnap_active_ringing_v1';
 
 /// Background foreground-service untuk pemantauan geofence saat layar mati atau aplikasi di latar belakang.
 class BackgroundTrackingService {
@@ -202,14 +203,23 @@ class BackgroundTrackingService {
           isBackgroundRinging = true;
           final currentSettings = await loadSettings(prefs);
           await disableAlarmInPrefs(prefs, triggeredAlarm.id);
+          await prefs.setString(
+            activeRingingStorageKey,
+            jsonEncode({
+              'alarmId': triggeredAlarm.id,
+              'distance': triggeredDistance,
+              'triggeredAt': DateTime.now().millisecondsSinceEpoch,
+            }),
+          );
           await notificationService.showAlarmNotification(triggeredAlarm);
           await audioService.startAlarm(
             ringtone: triggeredAlarm.ringtone,
             durationLabel: triggeredAlarm.duration,
             vibrate: currentSettings.vibrateOnAlarm,
             gradualVolume: currentSettings.gradualVolume,
-            onAutoStop: () {
+            onAutoStop: () async {
               isBackgroundRinging = false;
+              await prefs.remove(activeRingingStorageKey);
             },
           );
           service.invoke('backgroundAlarmTriggered', {
@@ -233,6 +243,8 @@ class BackgroundTrackingService {
 
     service.on('stopAlarm').listen((_) async {
       isBackgroundRinging = false;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(activeRingingStorageKey);
       await audioService.stopAlarm();
     });
 

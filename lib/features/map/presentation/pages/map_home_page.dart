@@ -16,7 +16,6 @@ import 'package:napnap/features/alarm/domain/models/location_alarm.dart';
 import 'package:napnap/features/alarm/presentation/providers/alarm_list_provider.dart';
 import 'package:napnap/features/alarm/presentation/providers/location_monitor_provider.dart';
 import 'package:napnap/features/alarm/presentation/widgets/add_alarm_sheet_content.dart';
-import 'package:napnap/features/alarm/presentation/widgets/alarm_ringing_overlay.dart';
 import 'package:napnap/features/map/presentation/widgets/add_alarm_morph_button.dart';
 import 'package:napnap/features/map/presentation/widgets/alarm_sheet_panel.dart';
 import 'package:napnap/features/map/presentation/widgets/home_top_overlay.dart';
@@ -652,15 +651,6 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
               isVisible: !_isAddingAlarm,
               onPressed: () => _enterAddAlarmMode(),
             ),
-            if (monitorState.ringingAlarm != null)
-              Positioned.fill(
-                child: AlarmRingingOverlay(
-                  alarm: monitorState.ringingAlarm!,
-                  distanceMeters: monitorState.ringingDistanceMeters,
-                  isTest: monitorState.isTestRing,
-                  onDismiss: monitorNotifier.dismissActiveAlarm,
-                ),
-              ),
           ],
         ),
       ),

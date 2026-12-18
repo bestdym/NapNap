@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:napnap/core/services/alarm_audio_service.dart';
+import 'package:napnap/core/services/alarm_window_service.dart';
 import 'package:napnap/core/services/background_service.dart';
 import 'package:napnap/core/services/location_service.dart';
 import 'package:napnap/core/services/notification_service.dart';
@@ -13,6 +15,7 @@ import 'package:napnap/core/services/permission_service.dart';
 import 'package:napnap/features/alarm/domain/models/location_alarm.dart';
 import 'package:napnap/features/alarm/presentation/providers/alarm_list_provider.dart';
 import 'package:napnap/features/settings/presentation/providers/settings_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class LocationMonitorState {
   const LocationMonitorState({
@@ -22,6 +25,7 @@ class LocationMonitorState {
     this.ringingAlarm,
     this.ringingDistanceMeters,
     this.isTestRing = false,
+    this.isBackgroundRing = false,
   });
 
   final LatLng? currentPosition;
@@ -30,6 +34,7 @@ class LocationMonitorState {
   final LocationAlarm? ringingAlarm;
   final double? ringingDistanceMeters;
   final bool isTestRing;
+  final bool isBackgroundRing;
 
   LocationMonitorState copyWith({
     LatLng? currentPosition,
@@ -38,6 +43,7 @@ class LocationMonitorState {
     LocationAlarm? ringingAlarm,
     double? ringingDistanceMeters,
     bool? isTestRing,
+    bool? isBackgroundRing,
     bool clearRinging = false,
   }) {
     return LocationMonitorState(
@@ -49,6 +55,8 @@ class LocationMonitorState {
           ? null
           : (ringingDistanceMeters ?? this.ringingDistanceMeters),
       isTestRing: clearRinging ? false : (isTestRing ?? this.isTestRing),
+      isBackgroundRing:
+          clearRinging ? false : (isBackgroundRing ?? this.isBackgroundRing),
     );
   }
 }
@@ -59,14 +67,15 @@ final locationMonitorProvider =
 );
 
 /// Memantau GPS secara real-time, menghitung jarak ke setiap alarm aktif,
-/// menyalakan suara + getar + notifikasi ketika masuk radius geofence,
+/// menyalakan suara + getar + notifikasi + popup lock-screen ketika masuk radius geofence,
 /// serta menyinkronkan pemantauan latar belakang.
 class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
   LocationMonitorNotifier(this._ref) : super(const LocationMonitorState()) {
     _lifecycleListener = AppLifecycleListener(
-      onResume: () {
+      onResume: () async {
         BackgroundTrackingService.setForegroundState(true);
-        _ref.read(alarmListProvider.notifier).reloadFromStorage();
+        await _ref.read(alarmListProvider.notifier).reloadFromStorage();
+        await syncPendingBackgroundAlarm();
       },
       onPause: () {
         BackgroundTrackingService.setForegroundState(false);
@@ -82,8 +91,7 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
               previous?.batterySaverMode != next.batterySaverMode)) {
         _startPositionStream();
       }
-      if (BackgroundTrackingService.isSupportedPlatform &&
-          previous != next) {
+      if (BackgroundTrackingService.isSupportedPlatform && previous != next) {
         BackgroundTrackingService.syncServiceState(
           hasActiveAlarms: _ref.read(alarmListProvider).any((a) => a.isEnabled),
         );
@@ -94,7 +102,10 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
       final active = state.ringingAlarm;
       if (active != null) {
         final updated = next.where((a) => a.id == active.id).firstOrNull;
-        if (updated == null || (!state.isTestRing && !updated.isEnabled)) {
+        // Jangan otomatis menutup popup jika alarm dipicu dari background service
+        // (karena background service sengaja menonaktifkan toggle di storage).
+        if (updated == null ||
+            (!state.isTestRing && !state.isBackgroundRing && !updated.isEnabled)) {
           dismissActiveAlarm();
           return;
         }
@@ -122,6 +133,7 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
   final Ref _ref;
   StreamSubscription<Position>? _positionSub;
   StreamSubscription<Map<String, dynamic>?>? _bgTriggerSub;
+  Timer? _snoozeTimer;
   late final AppLifecycleListener _lifecycleListener;
 
   LocationService get _locationService => _ref.read(locationServiceProvider);
@@ -132,13 +144,23 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
   Future<LatLng?> initializeAndTrack() async {
     try {
       if (BackgroundTrackingService.isSupportedPlatform) {
-        _notificationService.setOnDismissAction((_) => dismissActiveAlarm());
+        _notificationService.setNotificationActionHandlers(
+          onDismiss: (_) => dismissActiveAlarm(),
+          onSnooze: (_) => snoozeActiveAlarm(),
+          onOpenAlarm: (alarmId) {
+            if (alarmId != null && state.ringingAlarm == null) {
+              _showBackgroundTriggeredOverlay(alarmId, 0);
+            }
+          },
+        );
         await _notificationService.initialize();
         await _ref
             .read(permissionServiceProvider)
             .requestNotificationPermission();
       }
     } catch (_) {}
+
+    await syncPendingBackgroundAlarm();
 
     LocationAccessStatus status;
     try {
@@ -177,6 +199,31 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
     }
 
     return latestPos;
+  }
+
+  /// Mengecek apakah ada alarm yang sedang berbunyi dari background service
+  /// agar popup langsung tampil saat aplikasi dibuka dari lock screen / notifikasi.
+  Future<void> syncPendingBackgroundAlarm() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final raw = prefs.getString(activeRingingStorageKey);
+      if (raw == null) return;
+
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final alarmId = decoded['alarmId'] as String?;
+      final distance = (decoded['distance'] as num?)?.toDouble() ?? 0.0;
+      final triggeredAt = decoded['triggeredAt'] as int? ?? 0;
+
+      // Abaikan jika sudah lebih dari 10 menit berlalu.
+      final elapsedMs = DateTime.now().millisecondsSinceEpoch - triggeredAt;
+      if (alarmId == null || elapsedMs > const Duration(minutes: 10).inMilliseconds) {
+        await prefs.remove(activeRingingStorageKey);
+        return;
+      }
+
+      _showBackgroundTriggeredOverlay(alarmId, distance);
+    } catch (_) {}
   }
 
   /// Meminta izin lokasi latar belakang saat pengguna mengaktifkan/menyimpan alarm.
@@ -257,10 +304,12 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
         .firstOrNull;
     if (alarm == null) return;
 
+    AlarmWindowService.setAlarmScreenFlags(enabled: true);
     state = state.copyWith(
       ringingAlarm: alarm,
       ringingDistanceMeters: distance,
       isTestRing: false,
+      isBackgroundRing: true,
     );
   }
 
@@ -276,11 +325,15 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
   }) async {
     if (!mounted) return;
 
+    _snoozeTimer?.cancel();
     final settings = _ref.read(settingsProvider);
+
+    await AlarmWindowService.setAlarmScreenFlags(enabled: true);
     state = state.copyWith(
       ringingAlarm: alarm,
       ringingDistanceMeters: distanceMeters,
       isTestRing: isTest,
+      isBackgroundRing: false,
     );
 
     await _notificationService.showAlarmNotification(alarm);
@@ -297,10 +350,31 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
     );
   }
 
+  /// Menunda alarm selama [duration] (default 2 menit) lalu membunyikannya lagi.
+  Future<void> snoozeActiveAlarm({
+    Duration duration = const Duration(minutes: 2),
+  }) async {
+    final active = state.ringingAlarm;
+    if (active == null) return;
+
+    final distance = state.ringingDistanceMeters ?? 0;
+    final wasTest = state.isTestRing;
+
+    await dismissActiveAlarm();
+
+    _snoozeTimer?.cancel();
+    _snoozeTimer = Timer(duration, () {
+      if (!mounted) return;
+      _triggerAlarm(active, distanceMeters: distance, isTest: wasTest);
+    });
+  }
+
   Future<void> dismissActiveAlarm() async {
     final active = state.ringingAlarm;
     final wasTest = state.isTestRing;
     if (active == null && !_audioService.isPlaying) return;
+
+    _snoozeTimer?.cancel();
 
     // Bersihkan state overlay terlebih dahulu agar idempoten saat listener
     // alarmListProvider menerima pembaruan setAlarmEnabled(active.id, false).
@@ -308,8 +382,14 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
       state = state.copyWith(clearRinging: true);
     }
 
+    await AlarmWindowService.setAlarmScreenFlags(enabled: false);
     await _audioService.stopAlarm();
     BackgroundTrackingService.stopAlarmAudio();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(activeRingingStorageKey);
+    } catch (_) {}
 
     if (active != null) {
       await _notificationService.cancelAlarmNotification(active.id);
@@ -321,6 +401,7 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
 
   @override
   void dispose() {
+    _snoozeTimer?.cancel();
     _lifecycleListener.dispose();
     _positionSub?.cancel();
     _bgTriggerSub?.cancel();
