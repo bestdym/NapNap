@@ -212,6 +212,29 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
     return latestPos;
   }
 
+  /// Memaksa pengambilan koordinat GPS terbaru (berguna saat klik tombol Lokasi Saya
+  /// atau setelah mengubah titik di Android Emulator).
+  Future<LatLng?> refreshCurrentPosition() async {
+    if (state.accessStatus != LocationAccessStatus.granted) {
+      return initializeAndTrack();
+    }
+
+    try {
+      final settings = _ref.read(settingsProvider);
+      final pos = await _locationService.getCurrentPosition(
+        accuracy: _locationService.mapAccuracySetting(settings.gpsAccuracy),
+      );
+      final latLng = LatLng(pos.latitude, pos.longitude);
+      if (mounted) {
+        state = state.copyWith(currentPosition: latLng);
+        _evaluateGeofences(latLng, _ref.read(alarmListProvider));
+      }
+      return latLng;
+    } catch (_) {
+      return state.currentPosition;
+    }
+  }
+
   /// Mengecek apakah ada alarm yang sedang berbunyi dari background service
   /// agar popup langsung tampil saat aplikasi dibuka dari lock screen / notifikasi.
   Future<void> syncPendingBackgroundAlarm() async {

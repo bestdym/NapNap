@@ -46,7 +46,8 @@ class LocationService {
     if (setting.startsWith('Rendah')) {
       return LocationAccuracy.low;
     }
-    return LocationAccuracy.medium;
+    // Gunakan high agar GPS_PROVIDER (termasuk Set Location di Android Emulator) selalu terbaca.
+    return LocationAccuracy.high;
   }
 
   /// Mengambil posisi terakhir yang tersimpan di perangkat (instan, khusus mobile).
@@ -60,18 +61,32 @@ class LocationService {
   }
 
   /// Mengambil posisi terkini dengan timeout agar tidak hang di dalam ruangan,
-  /// lalu fallback ke akurasi rendah (Wi-Fi/seluler) jika sinyal satelit GPS lemah.
+  /// lalu fallback ke LocationManager (GPS langsung) / akurasi rendah jika perlu.
   Future<Position> getCurrentPosition({
     LocationAccuracy accuracy = LocationAccuracy.high,
   }) async {
     try {
       return await Geolocator.getCurrentPosition(
-        locationSettings: LocationSettings(
-          accuracy: accuracy,
-          timeLimit: const Duration(seconds: 8),
-        ),
+        locationSettings: !kIsWeb && Platform.isAndroid
+            ? AndroidSettings(
+                accuracy: accuracy,
+                timeLimit: const Duration(seconds: 6),
+              )
+            : LocationSettings(
+                accuracy: accuracy,
+                timeLimit: const Duration(seconds: 6),
+              ),
       );
     } catch (_) {
+      if (!kIsWeb && Platform.isAndroid) {
+        return Geolocator.getCurrentPosition(
+          locationSettings: AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            forceLocationManager: true,
+            timeLimit: const Duration(seconds: 6),
+          ),
+        );
+      }
       return Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.low,

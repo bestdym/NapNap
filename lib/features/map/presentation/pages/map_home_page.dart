@@ -184,12 +184,15 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
   }
 
   Future<void> _recenterToUser() async {
-    final userPos = ref.read(locationMonitorProvider).currentPosition;
+    final notifier = ref.read(locationMonitorProvider.notifier);
+
     if (_isAddingAlarm) {
-      if (userPos != null) {
-        setState(() => _draftPoint = userPos);
-        _moveCameraVisible(userPos, zoom: 15.5);
-        _scheduleReverseGeocode(userPos, immediate: true);
+      final freshPos = await notifier.refreshCurrentPosition();
+      if (!mounted) return;
+      if (freshPos != null) {
+        setState(() => _draftPoint = freshPos);
+        _moveCameraVisible(freshPos, zoom: 15.5);
+        _scheduleReverseGeocode(freshPos, immediate: true);
         return;
       }
       await _initLocationTracking(moveCamera: true);
@@ -197,8 +200,10 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
     }
 
     setState(() => _followUser = true);
-    if (userPos != null) {
-      _moveCameraVisible(userPos, zoom: 15.5);
+    final freshPos = await notifier.refreshCurrentPosition();
+    if (!mounted) return;
+    if (freshPos != null) {
+      _moveCameraVisible(freshPos, zoom: 15.5);
       return;
     }
     await _initLocationTracking(moveCamera: true);
