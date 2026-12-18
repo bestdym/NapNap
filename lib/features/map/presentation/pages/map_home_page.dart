@@ -47,7 +47,7 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
   String? _pickedPlaceName;
   bool _isResolvingPlace = false;
   bool _isSearchOpen = false;
-  bool _followUser = false;
+  bool _followUser = true;
   bool _hasCenteredOnFirstFix = false;
 
   bool _isAddingAlarm = false;
@@ -514,8 +514,7 @@ class _MapHomePageState extends ConsumerState<MapHomePage> {
       if (_followUser &&
           !_isAddingAlarm &&
           pos != null &&
-          pos != previous?.currentPosition &&
-          _sheetExtent.value < 0.85) {
+          pos != previous?.currentPosition) {
         _moveCameraVisible(pos);
       }
     });
