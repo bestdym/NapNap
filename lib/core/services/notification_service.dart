@@ -10,19 +10,29 @@ final notificationServiceProvider = Provider<NotificationService>(
   (ref) => NotificationService(),
 );
 
-/// Service notifikasi lokal untuk pemicu alarm & status tracking latar belakang.
+/// Service notifikasi lokal untuk pemicu alarm (heads-up banner & lock-screen full-screen intent)
+/// serta status tracking latar belakang.
 class NotificationService {
   static const String dismissActionId = 'dismiss_alarm';
+  static const String snoozeActionId = 'snooze_alarm';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   void Function(String? alarmId)? _onDismissAction;
+  void Function(String? alarmId)? _onSnoozeAction;
+  void Function(String? alarmId)? _onOpenAlarmAction;
 
   FlutterLocalNotificationsPlugin get plugin => _plugin;
 
-  void setOnDismissAction(void Function(String? alarmId)? handler) {
-    _onDismissAction = handler;
+  void setNotificationActionHandlers({
+    void Function(String? alarmId)? onDismiss,
+    void Function(String? alarmId)? onSnooze,
+    void Function(String? alarmId)? onOpenAlarm,
+  }) {
+    _onDismissAction = onDismiss;
+    _onSnoozeAction = onSnooze;
+    _onOpenAlarmAction = onOpenAlarm;
   }
 
   static bool get _isSupportedPlatform =>
@@ -48,9 +58,12 @@ class NotificationService {
       await _plugin.initialize(
         settings: initSettings,
         onDidReceiveNotificationResponse: (response) {
-          if (response.actionId == dismissActionId ||
-              response.payload != null) {
+          if (response.actionId == dismissActionId) {
             _onDismissAction?.call(response.payload);
+          } else if (response.actionId == snoozeActionId) {
+            _onSnoozeAction?.call(response.payload);
+          } else if (response.payload != null) {
+            _onOpenAlarmAction?.call(response.payload);
           }
         },
       );
@@ -66,6 +79,7 @@ class NotificationService {
           importance: Importance.max,
           playSound: true,
           enableVibration: true,
+          audioAttributesUsage: AudioAttributesUsage.alarm,
         ),
       );
 
@@ -91,7 +105,7 @@ class NotificationService {
       await initialize();
 
       final body = alarm.note.isNotEmpty
-          ? 'Anda sudah masuk radius ${alarm.radiusMeters.round()} m dari ${alarm.title}. Catatan: ${alarm.note}'
+          ? 'Radius ${alarm.radiusMeters.round()} m dari ${alarm.title} • ${alarm.note}'
           : 'Anda sudah masuk radius ${alarm.radiusMeters.round()} m dari ${alarm.title}. Waktunya bangun!';
 
       const details = NotificationDetails(
@@ -103,7 +117,17 @@ class NotificationService {
           priority: Priority.max,
           fullScreenIntent: true,
           category: AndroidNotificationCategory.alarm,
+          visibility: NotificationVisibility.public,
+          ongoing: true,
+          autoCancel: false,
+          audioAttributesUsage: AudioAttributesUsage.alarm,
           actions: [
+            AndroidNotificationAction(
+              snoozeActionId,
+              'Tunda 2 Menit',
+              showsUserInterface: true,
+              cancelNotification: true,
+            ),
             AndroidNotificationAction(
               dismissActionId,
               'Matikan Alarm',
