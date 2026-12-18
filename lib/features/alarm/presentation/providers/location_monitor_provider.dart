@@ -176,6 +176,27 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
     }
 
     LatLng? latestPos;
+
+    // 1. Ambil posisi terakhir tersimpan lebih dulu agar titik lokasi langsung muncul instan.
+    final lastKnown = await _locationService.getLastKnownPosition();
+    if (lastKnown != null && mounted) {
+      latestPos = LatLng(lastKnown.latitude, lastKnown.longitude);
+      state = state.copyWith(currentPosition: latestPos);
+      _evaluateGeofences(latestPos, _ref.read(alarmListProvider));
+    }
+
+    // 2. Mulai stream GPS segera agar tidak terblokir jika fix GPS di dalam ruangan lambat.
+    _startPositionStream();
+
+    if (BackgroundTrackingService.isSupportedPlatform) {
+      final hasActive = _ref.read(alarmListProvider).any((a) => a.isEnabled);
+      await BackgroundTrackingService.syncServiceState(
+        hasActiveAlarms: hasActive,
+      );
+      BackgroundTrackingService.setForegroundState(true);
+    }
+
+    // 3. Minta posisi segar dengan timeout + fallback akurasi rendah (Wi-Fi/seluler).
     try {
       final settings = _ref.read(settingsProvider);
       final pos = await _locationService.getCurrentPosition(
@@ -187,16 +208,6 @@ class LocationMonitorNotifier extends StateNotifier<LocationMonitorState> {
         _evaluateGeofences(latestPos, _ref.read(alarmListProvider));
       }
     } catch (_) {}
-
-    _startPositionStream();
-
-    if (BackgroundTrackingService.isSupportedPlatform) {
-      final hasActive = _ref.read(alarmListProvider).any((a) => a.isEnabled);
-      await BackgroundTrackingService.syncServiceState(
-        hasActiveAlarms: hasActive,
-      );
-      BackgroundTrackingService.setForegroundState(true);
-    }
 
     return latestPos;
   }
