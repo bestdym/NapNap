@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -83,6 +85,15 @@ class LocationService {
     LocationAccuracy accuracy = LocationAccuracy.high,
     int distanceFilterMeters = 15,
   }) {
+    if (!kIsWeb && Platform.isAndroid) {
+      return Geolocator.getPositionStream(
+        locationSettings: AndroidSettings(
+          accuracy: accuracy,
+          distanceFilter: distanceFilterMeters,
+          intervalDuration: const Duration(seconds: 2),
+        ),
+      );
+    }
     return Geolocator.getPositionStream(
       locationSettings: LocationSettings(
         accuracy: accuracy,
